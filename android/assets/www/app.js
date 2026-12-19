@@ -111,6 +111,13 @@
   const WIDE_PAD = 84; // 84 + 256 + 84 = 424 (16:9 exact with 1:1 square NES pixels)
   const wideImageData = ctx2d.createImageData(WIDE_W, 240);
   const wideBuf32 = new Uint32Array(wideImageData.data.buffer);
+  // Per-scanline exact PPU scroll capture (eliminates VBlank $2006 scroll corruption & parallax splits)
+  const scanScrollX = new Int16Array(240);
+  const scanScrollY = new Int16Array(240);
+  const scanBgPat = new Int16Array(240);
+  const scanValid = new Uint8Array(240);
+  let lastValidColLeft = new Int16Array(30);
+  let lastValidColRight = new Int16Array(30);
 
   const ambiCanvas = document.getElementById('ambilight-canvas');
   const ambiCtx = ambiCanvas.getContext('2d', { alpha: false });
@@ -388,8 +395,60 @@
   }
 
   // =========================================================
-  // REAL-TIME 16:9 PPU NAMETABLE WIDESCREEN RENDERER (424x240)
+  // POLISHED 16:9 PPU NAMETABLE WIDESCREEN RENDERER (424x240)
   // =========================================================
+  function hookPPUScanlineScroll(ppu) {
+    if (!ppu || ppu.__wideHooked) return;
+    ppu.__wideHooked = true;
+    const origRender = ppu.renderBgScanline.bind(ppu);
+    ppu.renderBgScanline = function (bgbuffer, scan) {
+      if (bgbuffer && settings.aspect === 'wide-ppu') {
+        const y = scan - 1;
+        if (y >= 0 && y < 240) {
+          scanScrollX[y] = (((ppu.cntH & 1) << 8) + ((ppu.cntHT & 31) << 3) + (ppu.regFH & 7)) & 511;
+          scanScrollY[y] = (((ppu.cntV & 1) * 240) + ((ppu.cntVT & 31) << 3) + (ppu.cntFV & 7)) % 480;
+          scanBgPat[y] = ppu.f_bgPatternTable === 0 ? 0 : 256;
+          scanValid[y] = 1;
+        }
+      }
+      return origRender(bgbuffer, scan);
+    };
+  }
+
+  function isColumnBlank(ppu, worldCol, ntY) {
+    const wx = (worldCol & 63);
+    const ntIdx = ntY + (wx >= 32 ? 1 : 0);
+    const nt = ppu.nameTable[ppu.ntable1[ntIdx]];
+    const col = wx & 31;
+    let nonZero = 0;
+    for (let r = 2; r < 28; r++) {
+      if (nt.tile[(r << 5) + col] !== 0) {
+        if (++nonZero >= 2) return false;
+      }
+    }
+    return true;
+  }
+
+  function samplePPUTilePixel(ppu, wx, wy, bgPatOffset, isClassic, bgCol) {
+    const wx512 = wx & 511;
+    const wy480 = wy % 480;
+    const ntIdx = (wy480 >= 240 ? 2 : 0) + (wx512 >= 256 ? 1 : 0);
+    const nt = ppu.nameTable[ppu.ntable1[ntIdx]];
+    const localY = wy480 >= 240 ? wy480 - 240 : wy480;
+    const tileX = (wx512 & 255) >> 3;
+    const tileY = localY >> 3;
+    const cell = (tileY << 5) + tileX;
+    const tile = ppu.ptTile[bgPatOffset + nt.tile[cell]];
+    if (tile && tile.pix) {
+      const cIdx = tile.pix[((localY & 7) << 3) + (wx512 & 7)];
+      if (cIdx !== 0) {
+        const palRgb = ppu.imgPalette[(nt.attrib[cell] & 12) + cIdx];
+        return isClassic ? (0xFF000000 | palRgb) : transformPixel(palRgb);
+      }
+    }
+    return bgCol;
+  }
+
   function renderFrameToCanvas(fb) {
     const isClassic = settings.palette === 'classic';
 
@@ -398,14 +457,42 @@
       const ppu = nes.ppu;
       const bgRgb = ppu.imgPalette[0] || 0;
       const bgCol = isClassic ? (0xFF000000 | bgRgb) : transformPixel(bgRgb);
-      const bgPatOffset = ppu.f_bgPatternTable === 0 ? 0 : 256;
-      const baseScrollX = (((ppu.regH & 1) << 8) + ((ppu.regHT & 31) << 3) + (ppu.regFH & 7)) & 511;
-      const baseScrollY = (((ppu.regV & 1) * 240) + ((ppu.regVT & 31) << 3) + (ppu.regFV & 7)) % 480;
       const isHorizMirror = ppu.currentMirroring === 1;
+      const leftClipped = (ppu.f_bgClipping === 0);
+
+      // Find nearest valid tile columns for seamless offscreen healing (eliminates black vertical stripes)
+      const refScrollX = scanValid[120] ? scanScrollX[120] : 0;
+      const refScrollY = scanValid[120] ? scanScrollY[120] : 0;
+      const refNtY = refScrollY >= 240 ? 2 : 0;
+      const startCol = (refScrollX >> 3);
+
+      // Map each of the 12 extended tile columns on left (-12..-1) and right (32..43) to a valid non-blank column
+      const leftColMap = new Int16Array(12);
+      let goodL = startCol;
+      for (let c = 1; c <= 12; c++) {
+        const cand = (startCol - c) & 63;
+        if (!isHorizMirror && !isColumnBlank(ppu, cand, refNtY)) {
+          goodL = cand;
+        }
+        leftColMap[c - 1] = goodL;
+      }
+
+      const rightColMap = new Int16Array(12);
+      let goodR = (startCol + 31) & 63;
+      for (let c = 0; c < 12; c++) {
+        const cand = (startCol + 32 + c) & 63;
+        if (!isHorizMirror && !isColumnBlank(ppu, cand, refNtY)) {
+          goodR = cand;
+        }
+        rightColMap[c] = goodR;
+      }
 
       for (let y = 0; y < 240; y++) {
         const dstRow = y * WIDE_W;
         const srcRow = y * 256;
+        const sx = scanValid[y] ? scanScrollX[y] : refScrollX;
+        const sy = scanValid[y] ? scanScrollY[y] : y;
+        const bgPat = scanValid[y] ? scanBgPat[y] : (ppu.f_bgPatternTable === 0 ? 0 : 256);
 
         // Center 256px exact NES framebuffer
         if (isClassic) {
@@ -414,45 +501,36 @@
           for (let x = 0; x < 256; x++) wideBuf32[dstRow + WIDE_PAD + x] = transformPixel(fb[srcRow + x]);
         }
 
-        // Left & Right 84px real PPU nametable extension (keep top/bottom HUD rows clean)
-        if (y < 24 || y >= 216 || isHorizMirror) {
-          for (let x = 0; x < WIDE_PAD; x++) {
-            wideBuf32[dstRow + x] = bgCol;
-            wideBuf32[dstRow + WIDE_PAD + 256 + x] = bgCol;
+        // Heal NES left-8px hardware clipping stripe (eliminates the vertical black bar at x=84..91)
+        if (leftClipped && !isHorizMirror) {
+          for (let x = 0; x < 8; x++) {
+            if ((fb[srcRow + x] & 0xFFFFFF) === 0) {
+              wideBuf32[dstRow + WIDE_PAD + x] = samplePPUTilePixel(ppu, sx + x, sy, bgPat, isClassic, bgCol);
+            }
           }
-          continue;
         }
 
-        const wy = (baseScrollY + y) % 480;
-        const ntY = wy >= 240 ? 2 : 0;
-        const localY = wy >= 240 ? wy - 240 : wy;
-        const tileY = localY >> 3;
-        const fineY = localY & 7;
+        // Render left 84px seamlessly (all 240 scanlines — no top/bottom black bars!)
+        for (let i = 0; i < WIDE_PAD; i++) {
+          const offsetFromLeft = WIDE_PAD - i; // 84..1
+          const wx = (sx - offsetFromLeft) & 511;
+          const colDist = Math.min(11, (offsetFromLeft - 1) >> 3);
+          const mappedCol = leftColMap[colDist];
+          const healedWx = (mappedCol << 3) + (wx & 7);
+          wideBuf32[dstRow + i] = samplePPUTilePixel(ppu, healedWx, sy, bgPat, isClassic, bgCol);
+        }
 
-        for (let side = 0; side < 2; side++) {
-          const xStart = side === 0 ? 0 : (WIDE_PAD + 256);
-          const worldStart = side === 0 ? (baseScrollX - WIDE_PAD) : (baseScrollX + 256);
-          for (let i = 0; i < WIDE_PAD; i++) {
-            const wx = (worldStart + i) & 511;
-            const ntIdx = ntY + (wx >= 256 ? 1 : 0);
-            const nt = ppu.nameTable[ppu.ntable1[ntIdx]];
-            const tileX = (wx & 255) >> 3;
-            const fineX = wx & 7;
-            const cell = (tileY << 5) + tileX;
-            const tileId = nt.tile[cell];
-            const tile = ppu.ptTile[bgPatOffset + tileId];
-            if (tile && tile.pix) {
-              const cIdx = tile.pix[(fineY << 3) + fineX];
-              if (cIdx !== 0) {
-                const palRgb = ppu.imgPalette[(nt.attrib[cell] & 12) + cIdx];
-                wideBuf32[dstRow + xStart + i] = isClassic ? (0xFF000000 | palRgb) : transformPixel(palRgb);
-                continue;
-              }
-            }
-            wideBuf32[dstRow + xStart + i] = bgCol;
-          }
+        // Render right 84px seamlessly (all 240 scanlines — no top/bottom black bars!)
+        for (let i = 0; i < WIDE_PAD; i++) {
+          const wx = (sx + 256 + i) & 511;
+          const colDist = Math.min(11, i >> 3);
+          const mappedCol = rightColMap[colDist];
+          const healedWx = (mappedCol << 3) + (wx & 7);
+          wideBuf32[dstRow + WIDE_PAD + 256 + i] = samplePPUTilePixel(ppu, healedWx, sy, bgPat, isClassic, bgCol);
         }
       }
+
+      scanValid.fill(0);
       ctx2d.putImageData(wideImageData, 0, 0);
       return;
     }
@@ -497,6 +575,7 @@
       }
     });
 
+    hookPPUScanlineScroll(nes.ppu);
     nes.loadROM(bytesToBinaryString(bytes));
     return true;
   }

@@ -1136,14 +1136,12 @@ html, body {
   max-height: calc(98vw * 240 / 424);
 }
 .crt-frame.aspect-wide-ppu .wide-edge-fade {
-  opacity: 1;
+  opacity: 0.35;
   background: linear-gradient(
     to right,
-    rgba(2, 4, 9, 0.72) 0%,
-    rgba(2, 4, 9, 0.22) 10%,
-    transparent 20%,
-    transparent 80%,
-    rgba(2, 4, 9, 0.22) 90%,
-    rgba(2, 4, 9, 0.72) 100%
+    rgba(2, 4, 9, 0.55) 0%,
+    transparent 6%,
+    transparent 94%,
+    rgba(2, 4, 9, 0.55) 100%
   );
 }
