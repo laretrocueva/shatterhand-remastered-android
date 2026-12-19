@@ -1,0 +1,956 @@
+/**
+ * Shatterhand Remastered Edition — Main Application Controller
+ * NES Emulator (jsnes) + Live Palette/Shader Pipeline + Hot Cheats +
+ * SELECT+START Hot Menu + MSU-1 Audio + Touch & Gamepad Support
+ */
+(function () {
+  'use strict';
+
+  const STORAGE_SETTINGS = 'shatterhand_byor_settings_v1';
+  const STORAGE_SLOT_PREFIX = 'shatterhand_byor_slot_';
+  const STORAGE_ROM_B64 = 'shatterhand_byor_rom_b64';
+  const STORAGE_ROM_NAME = 'shatterhand_byor_rom_name';
+
+  // Safe exact-length in-place Spanish text patches (applied in-memory when Shatterhand EU ROM is loaded)
+  const SHATTERHAND_ES_PATCHES = [
+    { offset: 0x098f1, from: 'START',      to: 'JUGAR' },
+    { offset: 0x09a1a, from: 'CONTINUE',   to: 'SEGUIR  ' },
+    { offset: 0x09a25, from: 'END',        to: 'FIN' },
+    { offset: 0x09d5e, from: 'SCORE',      to: 'PUNT.' },
+    { offset: 0x09d74, from: 'SCORE',      to: 'PUNT.' },
+    { offset: 0x09d85, from: 'CONTINUE',   to: 'SEGUIR  ' },
+    { offset: 0x09df5, from: 'SCORE',      to: 'PUNT.' },
+    { offset: 0x09e0a, from: 'LIFE',       to: 'VIDA' },
+    { offset: 0x09e25, from: 'ENDING',     to: 'FINAL ' },
+    { offset: 0x09e2f, from: 'STAFF ROLL', to: 'CREDITOS  ' },
+    { offset: 0x09e3d, from: 'LAST DEMO',  to: 'DEMO FIN.' },
+    { offset: 0x09e4a, from: 'TEST MODE',  to: 'MODO TEST' },
+    { offset: 0x09e6e, from: 'BOSS A',     to: 'JEFE A' },
+    { offset: 0x09e77, from: 'BOSS B',     to: 'JEFE B' },
+    { offset: 0x09e80, from: 'BOSS C',     to: 'JEFE C' },
+    { offset: 0x09e89, from: 'BOSS D',     to: 'JEFE D' },
+    { offset: 0x09e92, from: 'BOSS E',     to: 'JEFE E' },
+    { offset: 0x09e9b, from: 'BOSS F',     to: 'JEFE F' },
+    { offset: 0x0c453, from: 'SOUND',      to: 'AUDIO' },
+    { offset: 0x0c463, from: 'MUSIC',      to: 'MUSIC' }
+  ];
+
+  const DEFAULT_SETTINGS = {
+    shader: 'crt-glow',
+    palette: 'vibrant',
+    aspect: '43',
+    scanlines: 45,
+    brightness: 106,
+    saturation: 118,
+    nesVol: 85,
+    muted: false,
+    uiSounds: true,
+    romLang: 'es', // 'es' | 'orig'
+    touchOpacity: 82,
+    haptics: true,
+    showTouch: true,
+    autoHideTouchOnGamepad: true,
+    cheats: {
+      infHealth: false,
+      infLives: false,
+      infCoins: false,
+      invincible: false,
+      maxPower: false,
+      slowMo: false,
+      turbo: false
+    }
+  };
+
+  const CHEAT_DEFS = [
+    { id: 'infHealth',  name: 'Energía Infinita',        desc: 'Salud siempre al máximo (05C5:08)' },
+    { id: 'infLives',   name: 'Vidas Infinitas',         desc: '9 vidas bloqueadas en RAM (071C:09)' },
+    { id: 'infCoins',   name: 'Monedas Infinitas',       desc: 'Oro máximo para mejoras (05C6/C7)' },
+    { id: 'invincible', name: 'Traje Robot Invencible',  desc: 'Inmunidad activa en combate (05C2:7E)' },
+    { id: 'maxPower',   name: 'Puños Máximo Poder',      desc: 'Chaleco rojo y golpe nivel 3 (05C8:03)' },
+    { id: 'slowMo',     name: 'Cámara Lenta Táctica',    desc: 'Reduce la velocidad al 50%' },
+    { id: 'turbo',      name: 'Modo Turbo (150%)',       desc: 'Acción acelerada estilo arcade' }
+  ];
+
+  // State
+  let settings = loadSettings();
+  let nes = null;
+  let running = false;
+  let inGame = false;
+  let menuOpen = false;
+  let rafId = null;
+  let lastTime = 0;
+  let frameAccum = 0;
+  let gamepadConnected = false;
+
+  // Audio (Pure NES APU + optional UI clicks)
+  let audioCtx = null;
+  let scriptNode = null;
+  let nesGainNode = null;
+  const AUDIO_BUF_SIZE = 8192;
+  const audioRingL = new Float32Array(AUDIO_BUF_SIZE);
+  const audioRingR = new Float32Array(AUDIO_BUF_SIZE);
+  let audioWritePtr = 0;
+  let audioReadPtr = 0;
+
+  // Canvas
+  const canvas = document.getElementById('nes-canvas');
+  const ctx2d = canvas.getContext('2d', { alpha: false });
+  const imageData = ctx2d.createImageData(256, 240);
+  const buf32 = new Uint32Array(imageData.data.buffer);
+
+  // Input tracking (for SELECT + START hot-menu combo)
+  const btnHeld = { SELECT: false, START: false };
+  let comboLock = false;
+
+  // DOM helpers
+  const $ = (id) => document.getElementById(id);
+  const homeScreen = $('home-screen');
+  const gameScreen = $('game-screen');
+  const overlayMenu = $('overlay-menu');
+  const crtFrame = $('crt-frame');
+  const toastEl = $('toast');
+
+  function loadSettings() {
+    try {
+      const raw = localStorage.getItem(STORAGE_SETTINGS);
+      if (!raw) return structuredClone(DEFAULT_SETTINGS);
+      const parsed = JSON.parse(raw);
+      return {
+        ...DEFAULT_SETTINGS,
+        ...parsed,
+        cheats: { ...DEFAULT_SETTINGS.cheats, ...(parsed.cheats || {}) }
+      };
+    } catch {
+      return structuredClone(DEFAULT_SETTINGS);
+    }
+  }
+
+  function saveSettings() {
+    try { localStorage.setItem(STORAGE_SETTINGS, JSON.stringify(settings)); } catch {}
+    updateHomeSummaries();
+    updateHudBadges();
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2200);
+  }
+
+  function haptic(ms = 14) {
+    if (!settings.haptics) return;
+    if (window.AndroidBridge && typeof window.AndroidBridge.vibrate === 'function') {
+      window.AndroidBridge.vibrate(ms);
+    } else if (navigator.vibrate) {
+      navigator.vibrate(ms);
+    }
+  }
+
+  // =========================================================
+  // COLOR PALETTE TRANSFORM (REAL-TIME PER-FRAME REMASTERING)
+  // =========================================================
+  function transformPixel(rgb24) {
+    let r = rgb24 & 0xFF;
+    let g = (rgb24 >> 8) & 0xFF;
+    let b = (rgb24 >> 16) & 0xFF;
+    const p = settings.palette;
+
+    if (p === 'vibrant') {
+      r = Math.min(255, (r * 1.08 + 4) | 0);
+      g = Math.min(255, (g * 1.05 + 2) | 0);
+      b = Math.min(255, (b * 1.12 + 6) | 0);
+    } else if (p === 'ntsc') {
+      const nr = Math.min(255, (r * 1.10 + g * 0.06) | 0);
+      const ng = Math.min(255, (g * 1.02 + r * 0.04) | 0);
+      const nb = Math.min(255, (b * 0.92 + 4) | 0);
+      r = nr; g = ng; b = nb;
+    } else if (p === 'cyber') {
+      const nr = Math.min(255, (r * 1.14 + b * 0.08) | 0);
+      const ng = Math.min(255, (g * 1.04 + b * 0.10) | 0);
+      const nb = Math.min(255, (b * 1.24 + 10) | 0);
+      r = nr; g = ng; b = nb;
+    } else if (p === 'oled') {
+      r = r < 24 ? 0 : Math.min(255, ((r - 12) * 1.15) | 0);
+      g = g < 24 ? 0 : Math.min(255, ((g - 12) * 1.15) | 0);
+      b = b < 24 ? 0 : Math.min(255, ((b - 12) * 1.15) | 0);
+    }
+    return 0xFF000000 | (b << 16) | (g << 8) | r;
+  }
+
+  // =========================================================
+  // AUDIO ENGINE INIT (PURE NES APU)
+  // =========================================================
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AC({ sampleRate: 44100 });
+      nesGainNode = audioCtx.createGain();
+      nesGainNode.gain.value = settings.muted ? 0 : settings.nesVol / 100;
+      nesGainNode.connect(audioCtx.destination);
+
+      scriptNode = audioCtx.createScriptProcessor(1024, 0, 2);
+      scriptNode.onaudioprocess = (e) => {
+        const outL = e.outputBuffer.getChannelData(0);
+        const outR = e.outputBuffer.getChannelData(1);
+        for (let i = 0; i < outL.length; i++) {
+          if (running && audioReadPtr !== audioWritePtr) {
+            outL[i] = audioRingL[audioReadPtr];
+            outR[i] = audioRingR[audioReadPtr];
+            audioReadPtr = (audioReadPtr + 1) & (AUDIO_BUF_SIZE - 1);
+          } else {
+            outL[i] = 0;
+            outR[i] = 0;
+          }
+        }
+      };
+      scriptNode.connect(nesGainNode);
+    }
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+  }
+
+  function playUISound(type = 'select') {
+    if (!audioCtx || settings.muted || !settings.uiSounds) return;
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    const t = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type === 'open' ? 'triangle' : 'sine';
+    if (type === 'open') {
+      osc.frequency.setValueAtTime(420, t);
+      osc.frequency.exponentialRampToValueAtTime(840, t + 0.10);
+    } else if (type === 'close') {
+      osc.frequency.setValueAtTime(700, t);
+      osc.frequency.exponentialRampToValueAtTime(320, t + 0.09);
+    } else if (type === 'cheat') {
+      osc.frequency.setValueAtTime(523, t);
+      osc.frequency.setValueAtTime(659, t + 0.05);
+      osc.frequency.setValueAtTime(1046, t + 0.10);
+    } else {
+      osc.frequency.setValueAtTime(640, t);
+      osc.frequency.exponentialRampToValueAtTime(820, t + 0.045);
+    }
+    gain.gain.setValueAtTime(0.11, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + (type === 'cheat' ? 0.18 : 0.10));
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(t);
+    osc.stop(t + 0.20);
+  }
+
+  // =========================================================
+  // USER ROM LOADER (BYOR) + IN-MEMORY SPANISH PATCHER
+  // =========================================================
+  function getStoredRom() {
+    try {
+      const b64 = localStorage.getItem(STORAGE_ROM_B64);
+      const name = localStorage.getItem(STORAGE_ROM_NAME) || 'ROM personalizada.nes';
+      return b64 ? { b64, name } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function applySpanishPatchIfMatch(bytes) {
+    if (settings.romLang !== 'es') return { bytes, patched: 0 };
+    const out = new Uint8Array(bytes);
+    let patched = 0;
+    for (const p of SHATTERHAND_ES_PATCHES) {
+      if (p.offset + p.from.length > out.length) continue;
+      let match = true;
+      for (let i = 0; i < p.from.length; i++) {
+        if (out[p.offset + i] !== p.from.charCodeAt(i)) { match = false; break; }
+      }
+      if (match) {
+        for (let i = 0; i < p.to.length; i++) out[p.offset + i] = p.to.charCodeAt(i);
+        patched++;
+      }
+    }
+    return { bytes: out, patched };
+  }
+
+  function bytesToBinaryString(bytes) {
+    let bin = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return bin;
+  }
+
+  function base64ToBytes(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+
+  function bytesToBase64(bytes) {
+    return btoa(bytesToBinaryString(bytes));
+  }
+
+  function handleRomFileSelected(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const bytes = new Uint8Array(reader.result);
+      // Validate iNES header ("NES\x1a")
+      if (bytes.length < 16 || bytes[0] !== 0x4E || bytes[1] !== 0x45 || bytes[2] !== 0x53 || bytes[3] !== 0x1A) {
+        showToast('Archivo inválido: debe ser una ROM NES (.nes)');
+        return;
+      }
+      try {
+        localStorage.setItem(STORAGE_ROM_B64, bytesToBase64(bytes));
+        localStorage.setItem(STORAGE_ROM_NAME, file.name);
+      } catch {
+        showToast('ROM cargada en memoria (demasiado grande para caché)');
+        window.__tempRomBytes = bytes;
+        window.__tempRomName = file.name;
+      }
+      updateHomeSummaries();
+      haptic(20);
+      showToast(`ROM cargada: ${file.name}`);
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  function initNES() {
+    const stored = getStoredRom();
+    let rawBytes = null;
+    if (stored) rawBytes = base64ToBytes(stored.b64);
+    else if (window.__tempRomBytes) rawBytes = window.__tempRomBytes;
+    if (!rawBytes) return false;
+
+    const { bytes } = applySpanishPatchIfMatch(rawBytes);
+
+    nes = new window.jsnes.NES({
+      onFrame: (fb) => {
+        if (settings.palette === 'classic') {
+          for (let i = 0; i < 256 * 240; i++) {
+            buf32[i] = 0xFF000000 | fb[i];
+          }
+        } else {
+          for (let i = 0; i < 256 * 240; i++) {
+            buf32[i] = transformPixel(fb[i]);
+          }
+        }
+        ctx2d.putImageData(imageData, 0, 0);
+      },
+      onAudioSample: (l, r) => {
+        const next = (audioWritePtr + 1) & (AUDIO_BUF_SIZE - 1);
+        if (next !== audioReadPtr) {
+          audioRingL[audioWritePtr] = l;
+          audioRingR[audioWritePtr] = r;
+          audioWritePtr = next;
+        }
+      }
+    });
+
+    nes.loadROM(bytesToBinaryString(bytes));
+    return true;
+  }
+
+  // =========================================================
+  // HOT CHEATS ENGINE (APPLIED EVERY FRAME IN RAM)
+  // =========================================================
+  function applyHotCheats() {
+    if (!nes || !nes.cpu || !nes.cpu.mem) return;
+    const mem = nes.cpu.mem;
+    const c = settings.cheats;
+    if (c.infHealth)  mem[0x05C5] = 0x08;
+    if (c.infLives)   mem[0x071C] = 0x09;
+    if (c.infCoins) { mem[0x05C6] = 0x99; mem[0x05C7] = 0x99; }
+    if (c.invincible) mem[0x05C2] = 0x7E;
+    if (c.maxPower)   mem[0x05C8] = 0x03;
+  }
+
+  // =========================================================
+  // MAIN 60FPS LOOP (ACCURATE TIMING FOR 60/90/120HZ DISPLAYS)
+  // =========================================================
+  function loop(now) {
+    rafId = requestAnimationFrame(loop);
+    pollGamepad();
+
+    if (!running || !nes) return;
+    if (!lastTime) lastTime = now;
+    const dt = Math.min(50, now - lastTime);
+    lastTime = now;
+
+    let speed = 1.0;
+    if (settings.cheats.slowMo) speed = 0.5;
+    else if (settings.cheats.turbo) speed = 1.5;
+
+    const frameMs = 1000 / (60 * speed);
+    frameAccum += dt;
+    let steps = 0;
+    while (frameAccum >= frameMs && steps < 3) {
+      applyHotCheats();
+      nes.frame();
+      frameAccum -= frameMs;
+      steps++;
+    }
+  }
+
+  // =========================================================
+  // VISUAL SHADERS & UI APPLICATION (FRÍO & CALIENTE)
+  // =========================================================
+  function applyVisualSettings() {
+    crtFrame.className = `crt-frame aspect-${settings.aspect} shader-${settings.shader}`;
+    const root = document.documentElement;
+    root.style.setProperty('--scanline-opacity', (settings.scanlines / 100).toFixed(2));
+    root.style.setProperty('--game-brightness', (settings.brightness / 100).toFixed(2));
+    root.style.setProperty('--game-saturation', (settings.saturation / 100).toFixed(2));
+    root.style.setProperty('--touch-opacity', (settings.touchOpacity / 100).toFixed(2));
+    updateTouchVisibility();
+
+    // Sync active buttons
+    document.querySelectorAll('#shader-choices .choice-card').forEach(b => b.classList.toggle('active', b.dataset.shader === settings.shader));
+    document.querySelectorAll('#palette-choices .choice-card').forEach(b => b.classList.toggle('active', b.dataset.palette === settings.palette));
+    document.querySelectorAll('#aspect-choices .choice-card').forEach(b => b.classList.toggle('active', b.dataset.aspect === settings.aspect));
+
+    $('slider-scanlines').value = settings.scanlines;
+    $('val-scanlines').textContent = settings.scanlines + '%';
+    $('slider-brightness').value = settings.brightness;
+    $('val-brightness').textContent = settings.brightness + '%';
+    $('slider-saturation').value = settings.saturation;
+    $('val-saturation').textContent = settings.saturation + '%';
+    $('slider-touch-opacity').value = settings.touchOpacity;
+    $('val-touch-opacity').textContent = settings.touchOpacity + '%';
+    $('chk-haptics').checked = settings.haptics;
+    $('chk-show-touch').checked = settings.showTouch;
+    $('chk-auto-hide-gamepad').checked = settings.autoHideTouchOnGamepad;
+  }
+
+  function updateTouchVisibility() {
+    const shouldHide = !settings.showTouch || (settings.autoHideTouchOnGamepad && gamepadConnected);
+    $('touch-controls').classList.toggle('auto-hidden', shouldHide);
+    $('hud-gamepad-badge').classList.toggle('hidden', !gamepadConnected);
+  }
+
+  function applyAudioSettings() {
+    if (nesGainNode && audioCtx) {
+      nesGainNode.gain.setTargetAtTime(settings.muted ? 0 : settings.nesVol / 100, audioCtx.currentTime, 0.03);
+    }
+    $('slider-nes-vol').value = settings.nesVol;
+    $('val-nes-vol').textContent = settings.nesVol + '%';
+    $('chk-mute').checked = settings.muted;
+    $('chk-ui-sounds').checked = settings.uiSounds;
+    updateHudBadges();
+  }
+
+  function updateHomeSummaries() {
+    const shaderNames = { pixel: 'Píxel Nítido', crt: 'CRT Clásico', 'crt-glow': 'CRT Fósforo HD', smooth: 'HD Suavizado', lcd: 'Matriz LCD' };
+    const palNames = { vibrant: 'Vibrante HD', classic: 'NES Original', ntsc: 'NTSC Cálido', cyber: 'Cyber Neón', oled: 'OLED Profundo' };
+
+    $('home-visual-summary').textContent = `${shaderNames[settings.shader]} · ${palNames[settings.palette]}`;
+    $('home-audio-summary').textContent = settings.muted ? 'Silenciado' : `NES Original · ${settings.nesVol}%`;
+    const activeCheats = Object.values(settings.cheats).filter(Boolean).length;
+    $('home-cheats-summary').textContent = activeCheats === 0 ? 'Ningún truco activo' : `${activeCheats} truco${activeCheats > 1 ? 's' : ''} activo${activeCheats > 1 ? 's' : ''}`;
+    $('home-lang-summary').textContent = settings.romLang === 'es' ? 'Español (Parche Integrado)' : 'Inglés (ROM Original EU)';
+
+    // Update BYOR ROM status & Continue button
+    const stored = getStoredRom();
+    const hasRom = !!(stored || window.__tempRomBytes);
+    const romName = stored ? stored.name : (window.__tempRomName || '');
+    $('btn-start-label').textContent = hasRom ? 'Iniciar Misión' : 'Cargar ROM (.nes)';
+    $('btn-change-rom').classList.toggle('hidden', !hasRom);
+    $('rom-status-bar').innerHTML = hasRom
+      ? `ROM lista: <strong>${romName}</strong> · Pulsa <kbd>SELECT</kbd> + <kbd>START</kbd> para el Menú en Caliente`
+      : 'Sin ROM cargada · Selecciona tu propia copia <strong>.nes</strong> para empezar (se guarda en tu dispositivo)';
+
+    const hasSave = hasRom && !!localStorage.getItem(STORAGE_SLOT_PREFIX + '1');
+    $('btn-continue-game').classList.toggle('hidden', !hasSave);
+  }
+
+  function updateHudBadges() {
+    $('hud-audio-badge').textContent = settings.muted ? '🔇 MUDO' : '♫ NES';
+    const activeCheats = Object.values(settings.cheats).filter(Boolean).length;
+    const badge = $('hud-cheats-badge');
+    badge.classList.toggle('hidden', activeCheats === 0);
+    badge.textContent = `⚡ ${activeCheats} TRUCO${activeCheats > 1 ? 'S' : ''}`;
+  }
+
+  // =========================================================
+  // MENU CONTROLLER (FRÍO Y CALIENTE)
+  // =========================================================
+  function openMenu(initialTab = 'game') {
+    ensureAudio();
+    menuOpen = true;
+    if (inGame) {
+      running = false;
+      $('modal-context-badge').textContent = 'MENÚ EN CALIENTE · SELECT+START';
+      $('tab-game-btn').classList.remove('hidden');
+    } else {
+      $('modal-context-badge').textContent = 'CONFIGURACIÓN EN FRÍO';
+      $('tab-game-btn').classList.add('hidden');
+      if (initialTab === 'game') initialTab = 'visual';
+    }
+    overlayMenu.classList.remove('hidden');
+    switchTab(initialTab);
+    renderSaveSlots();
+    renderCheats();
+    applyAudioSettings();
+    playUISound('open');
+    haptic(18);
+  }
+
+  function closeMenu() {
+    if (!menuOpen) return;
+    menuOpen = false;
+    overlayMenu.classList.add('hidden');
+    playUISound('close');
+    if (inGame) {
+      lastTime = 0;
+      frameAccum = 0;
+      running = true;
+    }
+  }
+
+  function switchTab(tabName) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + tabName));
+  }
+
+  // Android Back button bridge
+  window.onAndroidBackPressed = function () {
+    if (menuOpen) {
+      closeMenu();
+      return true;
+    }
+    if (inGame) {
+      openMenu('game');
+      return true;
+    }
+    return false;
+  };
+
+  // =========================================================
+  // START / CONTINUE / EXIT GAME
+  // =========================================================
+  function startGame(loadSlot = null) {
+    const stored = getStoredRom();
+    if (!stored && !window.__tempRomBytes) {
+      $('rom-file-input').click();
+      return;
+    }
+    ensureAudio();
+    if (!initNES()) return;
+    inGame = true;
+    menuOpen = false;
+    overlayMenu.classList.add('hidden');
+    homeScreen.classList.remove('active');
+    gameScreen.classList.add('active');
+    applyVisualSettings();
+    applyAudioSettings();
+
+    if (loadSlot) {
+      loadSaveSlot(loadSlot);
+    }
+
+    lastTime = 0;
+    frameAccum = 0;
+    running = true;
+    showToast('Pulsa SELECT + START para el Menú en Caliente');
+  }
+
+  function exitToHome() {
+    running = false;
+    inGame = false;
+    menuOpen = false;
+    overlayMenu.classList.add('hidden');
+    gameScreen.classList.remove('active');
+    homeScreen.classList.add('active');
+    updateHomeSummaries();
+  }
+
+  // =========================================================
+  // SAVE STATES (3 SLOTS)
+  // =========================================================
+  function saveToSlot(slot) {
+    if (!nes) return;
+    try {
+      const payload = {
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        state: nes.toJSON()
+      };
+      localStorage.setItem(STORAGE_SLOT_PREFIX + slot, JSON.stringify(payload));
+      renderSaveSlots();
+      showToast(`Partida guardada en Ranura ${slot}`);
+      haptic(20);
+    } catch (e) {
+      showToast('Sin espacio para guardar estado');
+    }
+  }
+
+  function loadSaveSlot(slot) {
+    if (!nes) return;
+    try {
+      const raw = localStorage.getItem(STORAGE_SLOT_PREFIX + slot);
+      if (!raw) return;
+      const payload = JSON.parse(raw);
+      nes.fromJSON(payload.state);
+      showToast(`Ranura ${slot} cargada`);
+      closeMenu();
+    } catch {
+      showToast('Error al cargar la ranura');
+    }
+  }
+
+  function renderSaveSlots() {
+    const grid = $('save-slots-grid');
+    grid.innerHTML = '';
+    for (let i = 1; i <= 3; i++) {
+      const raw = localStorage.getItem(STORAGE_SLOT_PREFIX + i);
+      let meta = 'Vacía';
+      if (raw) {
+        try { meta = 'Guardado ' + JSON.parse(raw).time; } catch { meta = 'Con datos'; }
+      }
+      const card = document.createElement('div');
+      card.className = 'slot-card';
+      card.innerHTML = `
+        <strong>Ranura ${i}</strong>
+        <span class="slot-meta">${meta}</span>
+        <div class="slot-btns">
+          <button class="slot-btn save" data-save="${i}">Guardar</button>
+          <button class="slot-btn" data-load="${i}" ${raw ? '' : 'disabled'}>Cargar</button>
+        </div>
+      `;
+      grid.appendChild(card);
+    }
+    grid.querySelectorAll('[data-save]').forEach(b => b.onclick = () => saveToSlot(b.dataset.save));
+    grid.querySelectorAll('[data-load]').forEach(b => b.onclick = () => loadSaveSlot(b.dataset.load));
+  }
+
+  // =========================================================
+  // RENDER CHEATS & MSU-1 TRACK LIST
+  // =========================================================
+  function renderCheats() {
+    const list = $('cheats-list');
+    list.innerHTML = '';
+    CHEAT_DEFS.forEach(ch => {
+      const active = !!settings.cheats[ch.id];
+      const card = document.createElement('div');
+      card.className = 'cheat-card' + (active ? ' active' : '');
+      card.innerHTML = `
+        <div>
+          <strong>${ch.name}</strong>
+          <small>${ch.desc}</small>
+        </div>
+        <div class="switch-pill"></div>
+      `;
+      card.onclick = () => {
+        settings.cheats[ch.id] = !settings.cheats[ch.id];
+        // Slow-Mo & Turbo are mutually exclusive
+        if (ch.id === 'slowMo' && settings.cheats.slowMo) settings.cheats.turbo = false;
+        if (ch.id === 'turbo' && settings.cheats.turbo) settings.cheats.slowMo = false;
+        saveSettings();
+        renderCheats();
+        playUISound('cheat');
+        haptic(22);
+        showToast(`${ch.name}: ${settings.cheats[ch.id] ? 'ACTIVADO' : 'DESACTIVADO'}`);
+      };
+      list.appendChild(card);
+    });
+  }
+
+  // =========================================================
+  // NES BUTTON MAPPING + SELECT+START COMBO DETECTOR
+  // =========================================================
+  const C = window.jsnes.Controller;
+  const BTN_MAP = {
+    A: C.BUTTON_A,
+    B: C.BUTTON_B,
+    SELECT: C.BUTTON_SELECT,
+    START: C.BUTTON_START,
+    UP: C.BUTTON_UP,
+    DOWN: C.BUTTON_DOWN,
+    LEFT: C.BUTTON_LEFT,
+    RIGHT: C.BUTTON_RIGHT
+  };
+
+  function setButton(name, down) {
+    if (name === 'SELECT' || name === 'START') {
+      btnHeld[name] = down;
+      if (btnHeld.SELECT && btnHeld.START) {
+        if (!comboLock && inGame) {
+          comboLock = true;
+          // Release both from NES before opening hot menu
+          if (nes) {
+            nes.buttonUp(1, C.BUTTON_SELECT);
+            nes.buttonUp(1, C.BUTTON_START);
+          }
+          if (menuOpen) closeMenu();
+          else openMenu('game');
+        }
+        return;
+      } else if (!btnHeld.SELECT && !btnHeld.START) {
+        comboLock = false;
+      }
+    }
+    if (!nes || !running) return;
+    const code = BTN_MAP[name];
+    if (code === undefined) return;
+    if (down) nes.buttonDown(1, code);
+    else nes.buttonUp(1, code);
+  }
+
+  // =========================================================
+  // TOUCH CONTROLS (MULTI-TOUCH + SLIDEABLE D-PAD)
+  // =========================================================
+  function setupTouchControls() {
+    // Action & Meta buttons
+    document.querySelectorAll('[data-btn]').forEach(el => {
+      const btnName = el.dataset.btn;
+      const down = (e) => {
+        e.preventDefault();
+        ensureAudio();
+        el.classList.add('pressed');
+        haptic(10);
+        setButton(btnName, true);
+      };
+      const up = (e) => {
+        e.preventDefault();
+        el.classList.remove('pressed');
+        setButton(btnName, false);
+      };
+      el.addEventListener('pointerdown', down);
+      el.addEventListener('pointerup', up);
+      el.addEventListener('pointercancel', up);
+      el.addEventListener('pointerleave', up);
+    });
+
+    // Slideable D-Pad
+    const dpad = $('dpad');
+    let dpadPointerId = null;
+    const activeDirs = { UP: false, DOWN: false, LEFT: false, RIGHT: false };
+
+    function updateDpadFromPoint(clientX, clientY) {
+      const r = dpad.getBoundingClientRect();
+      const dx = clientX - (r.left + r.width / 2);
+      const dy = clientY - (r.top + r.height / 2);
+      const dead = 14;
+      const next = {
+        LEFT: dx < -dead,
+        RIGHT: dx > dead,
+        UP: dy < -dead,
+        DOWN: dy > dead
+      };
+      for (const dir of ['UP', 'DOWN', 'LEFT', 'RIGHT']) {
+        if (next[dir] !== activeDirs[dir]) {
+          activeDirs[dir] = next[dir];
+          setButton(dir, next[dir]);
+        }
+      }
+    }
+
+    function clearDpad() {
+      for (const dir of ['UP', 'DOWN', 'LEFT', 'RIGHT']) {
+        if (activeDirs[dir]) {
+          activeDirs[dir] = false;
+          setButton(dir, false);
+        }
+      }
+    }
+
+    dpad.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      ensureAudio();
+      dpadPointerId = e.pointerId;
+      dpad.setPointerCapture(e.pointerId);
+      haptic(8);
+      updateDpadFromPoint(e.clientX, e.clientY);
+    });
+    dpad.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== dpadPointerId) return;
+      e.preventDefault();
+      updateDpadFromPoint(e.clientX, e.clientY);
+    });
+    const endDpad = (e) => {
+      if (e.pointerId !== dpadPointerId) return;
+      dpadPointerId = null;
+      clearDpad();
+    };
+    dpad.addEventListener('pointerup', endDpad);
+    dpad.addEventListener('pointercancel', endDpad);
+  }
+
+  // =========================================================
+  // KEYBOARD & GAMEPAD SUPPORT
+  // =========================================================
+  const KEY_MAP = {
+    ArrowUp: 'UP', KeyW: 'UP',
+    ArrowDown: 'DOWN', KeyS: 'DOWN',
+    ArrowLeft: 'LEFT', KeyA: 'LEFT',
+    ArrowRight: 'RIGHT', KeyD: 'RIGHT',
+    KeyZ: 'B', KeyK: 'B',
+    KeyX: 'A', KeyJ: 'A',
+    ShiftLeft: 'SELECT', ShiftRight: 'SELECT', Tab: 'SELECT',
+    Enter: 'START'
+  };
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape' && inGame) {
+      e.preventDefault();
+      if (menuOpen) closeMenu();
+      else openMenu('game');
+      return;
+    }
+    const mapped = KEY_MAP[e.code];
+    if (mapped) {
+      e.preventDefault();
+      setButton(mapped, true);
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    const mapped = KEY_MAP[e.code];
+    if (mapped) {
+      e.preventDefault();
+      setButton(mapped, false);
+    }
+  });
+
+  const gpPrev = {};
+  function setGamepadConnectedState(connected, notify = true) {
+    if (gamepadConnected === connected) return;
+    gamepadConnected = connected;
+    updateTouchVisibility();
+    if (notify) {
+      showToast(connected
+        ? (settings.autoHideTouchOnGamepad ? '🎮 Mando detectado — Controles táctiles ocultos' : '🎮 Mando conectado')
+        : '🎮 Mando desconectado — Controles táctiles visibles');
+    }
+  }
+
+  window.addEventListener('gamepadconnected', () => setGamepadConnectedState(true, true));
+  window.addEventListener('gamepaddisconnected', () => {
+    const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(Boolean) : [];
+    if (pads.length === 0) setGamepadConnectedState(false, true);
+  });
+
+  function pollGamepad() {
+    if (!navigator.getGamepads) return;
+    const pads = navigator.getGamepads();
+    let gp = null;
+    if (pads) {
+      for (let i = 0; i < pads.length; i++) {
+        if (pads[i]) { gp = pads[i]; break; }
+      }
+    }
+    if (!gp) {
+      if (gamepadConnected) setGamepadConnectedState(false, true);
+      return;
+    }
+    if (!gamepadConnected) setGamepadConnectedState(true, true);
+
+    const map = [
+      ['A', gp.buttons[0]?.pressed || gp.buttons[1]?.pressed],
+      ['B', gp.buttons[2]?.pressed || gp.buttons[3]?.pressed],
+      ['SELECT', gp.buttons[8]?.pressed],
+      ['START', gp.buttons[9]?.pressed],
+      ['UP', gp.buttons[12]?.pressed || gp.axes[1] < -0.45],
+      ['DOWN', gp.buttons[13]?.pressed || gp.axes[1] > 0.45],
+      ['LEFT', gp.buttons[14]?.pressed || gp.axes[0] < -0.45],
+      ['RIGHT', gp.buttons[15]?.pressed || gp.axes[0] > 0.45]
+    ];
+    for (const [name, pressed] of map) {
+      const p = !!pressed;
+      if (gpPrev[name] !== p) {
+        gpPrev[name] = p;
+        setButton(name, p);
+      }
+    }
+  }
+
+  // =========================================================
+  // WIRE UI EVENTS
+  // =========================================================
+  function wireEvents() {
+    $('btn-start-game').onclick = () => startGame(null);
+    $('btn-change-rom').onclick = () => $('rom-file-input').click();
+    $('rom-file-input').onchange = (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (f) handleRomFileSelected(f);
+      e.target.value = '';
+    };
+    $('btn-continue-game').onclick = () => startGame(1);
+    $('btn-quick-menu').onclick = () => openMenu('game');
+    $('btn-close-modal').onclick = closeMenu;
+    $('btn-resume').onclick = closeMenu;
+    $('btn-restart').onclick = () => {
+      initNES();
+      closeMenu();
+      showToast('Partida reiniciada');
+    };
+    $('btn-exit-home').onclick = exitToHome;
+
+    // Cold menu quick cards
+    document.querySelectorAll('[data-open-settings]').forEach(btn => {
+      btn.onclick = () => openMenu(btn.dataset.openSettings);
+    });
+
+    $('btn-toggle-rom-lang').onclick = () => {
+      settings.romLang = settings.romLang === 'es' ? 'orig' : 'es';
+      saveSettings();
+      haptic(14);
+      showToast(settings.romLang === 'es' ? 'ROM en Español activada' : 'ROM Original (EU) activada');
+    };
+
+    $('chk-auto-hide-gamepad').onchange = (e) => {
+      settings.autoHideTouchOnGamepad = e.target.checked;
+      updateTouchVisibility();
+      saveSettings();
+    };
+
+    // Modal tabs
+    document.querySelectorAll('.tab-btn').forEach(b => {
+      b.onclick = () => {
+        switchTab(b.dataset.tab);
+        playUISound('select');
+      };
+    });
+
+    // Visual choices
+    document.querySelectorAll('#shader-choices .choice-card').forEach(b => {
+      b.onclick = () => { settings.shader = b.dataset.shader; applyVisualSettings(); saveSettings(); playUISound('select'); };
+    });
+    document.querySelectorAll('#palette-choices .choice-card').forEach(b => {
+      b.onclick = () => { settings.palette = b.dataset.palette; applyVisualSettings(); saveSettings(); playUISound('select'); };
+    });
+    document.querySelectorAll('#aspect-choices .choice-card').forEach(b => {
+      b.onclick = () => { settings.aspect = b.dataset.aspect; applyVisualSettings(); saveSettings(); playUISound('select'); };
+    });
+
+    $('slider-scanlines').oninput = (e) => { settings.scanlines = +e.target.value; applyVisualSettings(); saveSettings(); };
+    $('slider-brightness').oninput = (e) => { settings.brightness = +e.target.value; applyVisualSettings(); saveSettings(); };
+    $('slider-saturation').oninput = (e) => { settings.saturation = +e.target.value; applyVisualSettings(); saveSettings(); };
+
+    // Audio controls (Pure NES)
+    $('slider-nes-vol').oninput = (e) => { settings.nesVol = +e.target.value; applyAudioSettings(); saveSettings(); };
+    $('chk-mute').onchange = (e) => { settings.muted = e.target.checked; applyAudioSettings(); saveSettings(); };
+    $('chk-ui-sounds').onchange = (e) => { settings.uiSounds = e.target.checked; saveSettings(); };
+
+    // Controls settings
+    $('slider-touch-opacity').oninput = (e) => { settings.touchOpacity = +e.target.value; applyVisualSettings(); saveSettings(); };
+    $('chk-haptics').onchange = (e) => { settings.haptics = e.target.checked; saveSettings(); };
+    $('chk-show-touch').onchange = (e) => { settings.showTouch = e.target.checked; applyVisualSettings(); saveSettings(); };
+
+    // Clock
+    function updateClock() {
+      $('clock-display').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+    updateClock();
+    setInterval(updateClock, 15000);
+  }
+
+  // Boot UI
+  wireEvents();
+  setupTouchControls();
+  applyVisualSettings();
+  updateHomeSummaries();
+  updateHudBadges();
+  rafId = requestAnimationFrame(loop);
+})();

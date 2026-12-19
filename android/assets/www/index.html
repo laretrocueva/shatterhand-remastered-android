@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Shatterhand — Edición Remasterizada</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Animated ambient backdrop -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <!-- =========================================================
+       COLD LAUNCH HOME SCREEN (MENÚ EN FRÍO - MODERN UI CONSOLA)
+       ========================================================= -->
+  <section id="home-screen" class="screen active">
+    <header class="console-topbar">
+      <div class="brand-pill">
+        <span class="pulse-dot"></span>
+        <span>SHATTERHAND · REMASTER OS</span>
+      </div>
+      <div class="topbar-badges">
+        <span class="chip chip-cyan">ESPAÑOL</span>
+        <span class="chip chip-pink">60 FPS</span>
+        <span id="clock-display" class="clock-text">14:30</span>
+      </div>
+    </header>
+
+    <main class="home-grid">
+      <!-- Hero Card -->
+      <article class="glass-card hero-card">
+        <div class="hero-eyebrow">EDICIÓN REMASTERIZADA · 1991 → 2026</div>
+        <h1 class="hero-title">SHATTERHAND</h1>
+        <p class="hero-subtitle">
+          Año 2030. El agente especial <strong>Steve Hermann</strong>, equipado con brazos cibernéticos de combate,
+          debe infiltrarse en las fortalezas de <em>Metal Command</em> con gráficos mejorados, traducción al español y menú táctico en caliente.
+        </p>
+
+        <div class="hero-actions">
+          <button id="btn-start-game" class="btn-primary-glow">
+            <span class="btn-icon">▶</span>
+            <span id="btn-start-label">Cargar ROM (.nes)</span>
+          </button>
+          <button id="btn-change-rom" class="btn-glass hidden">
+            <span class="btn-icon">📂</span>
+            <span>Cambiar ROM</span>
+          </button>
+          <button id="btn-continue-game" class="btn-glass hidden">
+            <span class="btn-icon">↺</span>
+            <span>Continuar</span>
+          </button>
+        </div>
+
+        <div class="combo-hint" id="rom-status-bar">
+          Sin ROM cargada · Selecciona tu propia copia <strong>.nes</strong> para empezar (se guarda en tu dispositivo)
+        </div>
+        <input type="file" id="rom-file-input" accept=".nes,application/octet-stream,*/*" class="hidden" />
+      </article>
+
+      <!-- Quick Access Cards (Configurable en frío) -->
+      <div class="home-cards-grid">
+        <button class="glass-card feature-card" data-open-settings="visual">
+          <div class="card-icon icon-cyan">✦</div>
+          <div class="card-body">
+            <h3>Mejoras Visuales</h3>
+            <p id="home-visual-summary">CRT Fósforo · Vibrante HD</p>
+          </div>
+          <span class="card-arrow">›</span>
+        </button>
+
+        <button class="glass-card feature-card" data-open-settings="audio">
+          <div class="card-icon icon-amber">♫</div>
+          <div class="card-body">
+            <h3>Audio del Juego</h3>
+            <p id="home-audio-summary">NES Original · 85%</p>
+          </div>
+          <span class="card-arrow">›</span>
+        </button>
+
+        <button class="glass-card feature-card" data-open-settings="cheats">
+          <div class="card-icon icon-pink">⚡</div>
+          <div class="card-body">
+            <h3>Trucos en Caliente</h3>
+            <p id="home-cheats-summary">0 trucos activos</p>
+          </div>
+          <span class="card-arrow">›</span>
+        </button>
+
+        <button class="glass-card feature-card" id="btn-toggle-rom-lang">
+          <div class="card-icon icon-emerald">文</div>
+          <div class="card-body">
+            <h3>Idioma de la ROM</h3>
+            <p id="home-lang-summary">Español (Parche Integrado)</p>
+          </div>
+          <span class="card-arrow">⇄</span>
+        </button>
+      </div>
+    </main>
+  </section>
+
+  <!-- =========================================================
+       GAMEPLAY SCREEN + VISUAL SHADER PIPELINE + TOUCH CONTROLS
+       ========================================================= -->
+  <section id="game-screen" class="screen">
+    <!-- Discreet Top HUD Bar -->
+    <div class="game-hud-bar">
+      <div class="hud-left">
+        <span class="hud-pill" id="hud-audio-badge">♫ NES</span>
+        <span class="hud-pill hud-gamepad-pill hidden" id="hud-gamepad-badge">🎮 MANDO</span>
+        <span class="hud-pill hud-cheats-pill hidden" id="hud-cheats-badge">⚡ TRUCOS</span>
+      </div>
+      <div class="hud-right">
+        <button id="btn-quick-menu" class="hud-menu-btn" title="Abrir Menú en Caliente (SELECT + START)">
+          <span>☰ MENÚ</span>
+          <small>SEL+ST</small>
+        </button>
+      </div>
+    </div>
+
+    <!-- Game Viewport with Shader Layers -->
+    <div class="viewport-wrapper">
+      <div id="crt-frame" class="crt-frame aspect-43 shader-crt-glow">
+        <canvas id="nes-canvas" width="256" height="240"></canvas>
+        <div id="shader-scanlines" class="shader-overlay scanlines"></div>
+        <div id="shader-lcd" class="shader-overlay lcd-grid"></div>
+        <div id="shader-vignette" class="shader-overlay vignette"></div>
+      </div>
+    </div>
+
+    <!-- Modern Ergonomic Touch Controls -->
+    <div id="touch-controls" class="touch-controls">
+      <!-- Left: D-Pad -->
+      <div class="dpad-zone">
+        <div id="dpad" class="dpad-pad" aria-label="Cruceta direccional">
+          <div class="dpad-cross-v"></div>
+          <div class="dpad-cross-h"></div>
+          <div class="dpad-center"></div>
+          <span class="dpad-arrow up">▲</span>
+          <span class="dpad-arrow down">▼</span>
+          <span class="dpad-arrow left">◀</span>
+          <span class="dpad-arrow right">▶</span>
+        </div>
+      </div>
+
+      <!-- Center: SELECT + START -->
+      <div class="meta-buttons">
+        <button class="meta-btn" data-btn="SELECT">SELECT</button>
+        <button class="meta-btn" data-btn="START">START</button>
+      </div>
+
+      <!-- Right: B + A Action Buttons -->
+      <div class="action-zone">
+        <button class="action-btn btn-b" data-btn="B">
+          <span>B</span>
+          <small>PUÑO</small>
+        </button>
+        <button class="action-btn btn-a" data-btn="A">
+          <span>A</span>
+          <small>SALTO</small>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       UNIFIED MODERN GLASSMORPHISM MENU (EN FRÍO & EN CALIENTE)
+       ========================================================= -->
+  <div id="overlay-menu" class="overlay-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="glass-modal">
+      <!-- Modal Header -->
+      <header class="modal-header">
+        <div>
+          <span id="modal-context-badge" class="chip chip-cyan">MENÚ EN CALIENTE</span>
+          <h2 id="modal-title">Centro de Control</h2>
+        </div>
+        <button id="btn-close-modal" class="btn-icon-close" aria-label="Cerrar menú">✕</button>
+      </header>
+
+      <!-- Navigation Tabs -->
+      <nav class="modal-tabs" role="tablist">
+        <button class="tab-btn active" data-tab="game" id="tab-game-btn">🎮 Partida</button>
+        <button class="tab-btn" data-tab="visual">✦ Visuales</button>
+        <button class="tab-btn" data-tab="audio">♫ Audio</button>
+        <button class="tab-btn" data-tab="cheats">⚡ Trucos</button>
+        <button class="tab-btn" data-tab="controls">🕹 Controles</button>
+      </nav>
+
+      <!-- Tab Content Area -->
+      <div class="modal-body">
+
+        <!-- TAB: PARTIDA (In-game actions & Save States) -->
+        <div class="tab-panel active" id="panel-game">
+          <div class="action-cards-row">
+            <button id="btn-resume" class="glass-tile tile-primary">
+              <span class="tile-ico">▶</span>
+              <strong>Reanudar</strong>
+              <small>Volver al juego</small>
+            </button>
+            <button id="btn-restart" class="glass-tile">
+              <span class="tile-ico">↻</span>
+              <strong>Reiniciar</strong>
+              <small>Desde el principio</small>
+            </button>
+            <button id="btn-exit-home" class="glass-tile tile-danger">
+              <span class="tile-ico">⌂</span>
+              <strong>Menú Principal</strong>
+              <small>Salir de la partida</small>
+            </button>
+          </div>
+
+          <h4 class="section-label">Guardado Rápido (Save States)</h4>
+          <div class="slots-grid" id="save-slots-grid">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+
+        <!-- TAB: MEJORAS VISUALES (Frío y Caliente) -->
+        <div class="tab-panel" id="panel-visual">
+          <h4 class="section-label">Filtro / Shader de Pantalla</h4>
+          <div class="choice-grid" id="shader-choices">
+            <button class="choice-card" data-shader="pixel">
+              <strong>Píxel Nítido</strong>
+              <small>Sin filtros, 100% puro</small>
+            </button>
+            <button class="choice-card" data-shader="crt">
+              <strong>CRT Clásico</strong>
+              <small>Scanlines + curvatura</small>
+            </button>
+            <button class="choice-card active" data-shader="crt-glow">
+              <strong>CRT Fósforo HD</strong>
+              <small>Scanlines + brillo neón</small>
+            </button>
+            <button class="choice-card" data-shader="smooth">
+              <strong>HD Suavizado</strong>
+              <small>Bilineal + nitidez</small>
+            </button>
+            <button class="choice-card" data-shader="lcd">
+              <strong>Matriz LCD Retro</strong>
+              <small>Rejilla estilo portátil</small>
+            </button>
+          </div>
+
+          <h4 class="section-label">Paleta de Color Remasterizada</h4>
+          <div class="choice-grid" id="palette-choices">
+            <button class="choice-card active" data-palette="vibrant">
+              <strong>Vibrante HD</strong>
+              <small>Colores ricos remaster</small>
+            </button>
+            <button class="choice-card" data-palette="classic">
+              <strong>NES Original</strong>
+              <small>Tonos fieles de 1991</small>
+            </button>
+            <button class="choice-card" data-palette="ntsc">
+              <strong>NTSC Cálido</strong>
+              <small>Estilo TV analógica</small>
+            </button>
+            <button class="choice-card" data-palette="cyber">
+              <strong>Cyber Neón</strong>
+              <small>Contraste cian/magenta</small>
+            </button>
+            <button class="choice-card" data-palette="oled">
+              <strong>OLED Profundo</strong>
+              <small>Negros puros y alto brillo</small>
+            </button>
+          </div>
+
+          <h4 class="section-label">Relación de Aspecto y Ajustes Finos</h4>
+          <div class="choice-grid cols-3" id="aspect-choices">
+            <button class="choice-card active" data-aspect="43"><strong>4:3 Clásico</strong></button>
+            <button class="choice-card" data-aspect="169"><strong>16:9 Completo</strong></button>
+            <button class="choice-card" data-aspect="int"><strong>Escala Entera</strong></button>
+          </div>
+
+          <div class="sliders-box">
+            <label class="slider-row">
+              <span>Intensidad Scanlines</span>
+              <input type="range" id="slider-scanlines" min="0" max="100" value="45" />
+              <span id="val-scanlines" class="slider-val">45%</span>
+            </label>
+            <label class="slider-row">
+              <span>Brillo</span>
+              <input type="range" id="slider-brightness" min="75" max="135" value="106" />
+              <span id="val-brightness" class="slider-val">106%</span>
+            </label>
+            <label class="slider-row">
+              <span>Saturación</span>
+              <input type="range" id="slider-saturation" min="70" max="160" value="118" />
+              <span id="val-saturation" class="slider-val">118%</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- TAB: AUDIO NES -->
+        <div class="tab-panel" id="panel-audio">
+          <h4 class="section-label">Audio Original NES</h4>
+          <div class="sliders-box">
+            <label class="slider-row">
+              <span>Volumen del Juego (NES)</span>
+              <input type="range" id="slider-nes-vol" min="0" max="100" value="85" />
+              <span id="val-nes-vol" class="slider-val">85%</span>
+            </label>
+            <label class="toggle-row">
+              <span>Silenciar Todo</span>
+              <input type="checkbox" id="chk-mute" />
+            </label>
+            <label class="toggle-row">
+              <span>Sonidos de Navegación del Menú</span>
+              <input type="checkbox" id="chk-ui-sounds" checked />
+            </label>
+          </div>
+        </div>
+
+        <!-- TAB: TRUCOS EN CALIENTE -->
+        <div class="tab-panel" id="panel-cheats">
+          <p class="panel-note">
+            Los trucos se aplican <strong>en caliente</strong> directamente sobre la memoria del juego sin reiniciar.
+          </p>
+          <div class="cheats-grid" id="cheats-list">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+
+        <!-- TAB: CONTROLES -->
+        <div class="tab-panel" id="panel-controls">
+          <div class="controls-info-grid">
+            <div class="glass-tile align-left">
+              <strong>Pantalla Táctil</strong>
+              <p>Usa la cruceta izquierda, <b>B</b> (Puño) y <b>A</b> (Salto). Pulsa <b>SELECT + START</b> a la vez para abrir este menú.</p>
+            </div>
+            <div class="glass-tile align-left">
+              <strong>Mando Bluetooth / USB</strong>
+              <p>Soporte automático Gamepad API. Pulsa <b>SELECT + START</b> en el mando para abrir/cerrar el menú en caliente.</p>
+            </div>
+            <div class="glass-tile align-left">
+              <strong>Teclado</strong>
+              <p>Flechas/WASD = Mover · <b>Z/K</b> = B · <b>X/J</b> = A · <b>Shift</b> = SELECT · <b>Enter</b> = START · <b>Shift+Enter</b> o <b>Esc</b> = Menú.</p>
+            </div>
+          </div>
+          <div class="sliders-box">
+            <label class="slider-row">
+              <span>Opacidad Controles Táctiles</span>
+              <input type="range" id="slider-touch-opacity" min="20" max="100" value="82" />
+              <span id="val-touch-opacity" class="slider-val">82%</span>
+            </label>
+            <label class="toggle-row">
+              <span>Ocultar táctiles al detectar mando (Auto)</span>
+              <input type="checkbox" id="chk-auto-hide-gamepad" checked />
+            </label>
+            <label class="toggle-row">
+              <span>Vibración Háptica en Botones</span>
+              <input type="checkbox" id="chk-haptics" checked />
+            </label>
+            <label class="toggle-row">
+              <span>Mostrar Controles en Pantalla</span>
+              <input type="checkbox" id="chk-show-touch" checked />
+            </label>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="jsnes.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

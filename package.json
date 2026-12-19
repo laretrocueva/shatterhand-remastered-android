@@ -1,0 +1,15 @@
+{
+  "name": "shatterhand-remastered-apk",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Shatterhand NES Remastered Edition with Modern UI, Spanish Localization, Visual Shaders, Cheats, and MSU-1 Audio Engine for Android",
+  "scripts": {
+    "build:web": "node scripts/build-web.js"
+  },
+  "dependencies": {
+    "jsnes": "^1.2.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0"
+  }
+}

@@ -1,0 +1,17 @@
+# ROMs (never commit copyrighted ROM files)
+*.nes
+*.zip
+rom/
+android/assets/www/rom-data.js
+
+# Build artifacts & signing keys
+build/
+dist/
+*.apk
+*.keystore
+*.jks
+
+# Dependencies & OS files
+node_modules/
+.DS_Store
+Thumbs.db
