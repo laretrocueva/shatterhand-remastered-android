@@ -594,7 +594,7 @@
     const c = settings.cheats;
     if (c.infHealth)  mem[0x05C5] = 0x08;
     if (c.infLives)   mem[0x071C] = 0x09;
-    if (c.infCoins) { mem[0x05C6] = 0x99; mem[0x05C7] = 0x99; }
+    if (c.infCoins) { mem[0x05C6] = 0x0F; mem[0x05C7] = 0x27; }
     if (c.invincible) mem[0x05C2] = 0x7E;
     if (c.maxPower)   mem[0x05C8] = 0x03;
   }
@@ -670,8 +670,9 @@
     fill.classList.toggle('crit', pct <= 25);
     $('mhud-hp-txt').textContent = `${hp}/${maxHp}`;
     $('mhud-lives-txt').textContent = `×${lives}`;
-    const coins = ((mem[0x05C7] || 0) << 8) | (mem[0x05C6] || 0);
-    $('mhud-gold-txt').textContent = coins.toString(16).toUpperCase().padStart(2, '0');
+    const rawCoins = ((mem[0x05C7] || 0) << 8) | (mem[0x05C6] || 0);
+    const gold = Math.min(99990, rawCoins * 10);
+    $('mhud-gold-txt').textContent = String(gold).padStart(5, '0');
     const pwr = mem[0x05C8] || 0;
     $('mhud-pwr-txt').textContent = pwr >= 3 ? 'MAX★' : `NV.${pwr + 1}`;
     $('mhud-robot-pill').classList.toggle('hidden', !(mem[0x05C2] > 0));
