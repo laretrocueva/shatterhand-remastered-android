@@ -124,6 +124,8 @@
 
   const ambiCanvas = document.getElementById('ambilight-canvas');
   const ambiCtx = ambiCanvas.getContext('2d', { alpha: false });
+  const robotHudCanvas = document.getElementById('mhud-robot-canvas');
+  const robotHudCtx = robotHudCanvas ? robotHudCanvas.getContext('2d', { alpha: false }) : null;
   let ambiFrameTick = 0;
 
   // Input tracking (for SELECT + START hot-menu combo)
@@ -642,9 +644,11 @@
 
   function updateModernGameHud() {
     const hud = $('modern-game-hud');
+    const rHud = $('modern-robot-hud');
     if (!hud) return;
     if (!settings.modernHud || !inGame || !nes || !nes.cpu || !nes.cpu.mem) {
       hud.classList.add('hidden');
+      if (rHud) rHud.classList.add('hidden');
       return;
     }
     if (++hudTick % 6 !== 0) return;
@@ -654,6 +658,7 @@
     // Hide on title/intro screen before gameplay starts
     if (hp === 0 && lives === 0) {
       hud.classList.add('hidden');
+      if (rHud) rHud.classList.add('hidden');
       return;
     }
     hud.classList.remove('hidden');
@@ -670,6 +675,13 @@
     const pwr = mem[0x05C8] || 0;
     $('mhud-pwr-txt').textContent = pwr >= 3 ? 'MAX★' : `NV.${pwr + 1}`;
     $('mhud-robot-pill').classList.toggle('hidden', !(mem[0x05C2] > 0));
+
+    // Mirror the 3 Alpha/Beta robot symbol boxes into the upper-left glass widget
+    const robotBox = $('modern-robot-hud');
+    if (robotBox && robotHudCtx) {
+      robotHudCtx.drawImage(canvas, 94, 14, 76, 28, 0, 0, 76, 28);
+      robotBox.classList.remove('hidden');
+    }
   }
 
   // =========================================================
@@ -706,7 +718,10 @@
     $('chk-auto-hide-gamepad').checked = settings.autoHideTouchOnGamepad;
     $('chk-swap-ab').checked = settings.swapAB;
     $('chk-modern-hud').checked = settings.modernHud;
-    if (!settings.modernHud) $('modern-game-hud').classList.add('hidden');
+    if (!settings.modernHud) {
+      $('modern-game-hud').classList.add('hidden');
+      $('modern-robot-hud').classList.add('hidden');
+    }
   }
 
   function updateTouchVisibility() {
