@@ -1,41 +1,126 @@
-# Shatterhand — Edición Remasterizada (BYOR · Android APK)
+<p align="center">
+  <img src="docs/banner.svg" alt="Shatterhand Remastered Android BYOR Banner" width="100%" />
+</p>
 
-Frontend moderno para Android (y navegador) diseñado con estética de consola actual (**glassmorphism oscuro**, tarjetas y animaciones fluidas) para jugar a tu propia copia legal de **Shatterhand (NES)** con traducción al español en memoria, mejoras visuales en tiempo real y trucos activables en caliente.
+<p align="center">
+  <a href="https://github.com/laretrocueva/shatterhand-remastered-android/releases/latest">
+    <img src="https://img.shields.io/github/v/release/laretrocueva/shatterhand-remastered-android?style=for-the-badge&logo=android&color=00e5ff&labelColor=0b1324" alt="Última Release" />
+  </a>
+  <img src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-00e676?style=for-the-badge&logo=android&logoColor=white&labelColor=0b1324" alt="Android 7.0+" />
+  <img src="https://img.shields.io/badge/Idioma-Espa%C3%B1ol-ffb703?style=for-the-badge&labelColor=0b1324" alt="Español" />
+  <img src="https://img.shields.io/badge/BYOR-Sin%20ROM%20Incluida-ff2e63?style=for-the-badge&labelColor=0b1324" alt="BYOR Sin ROM" />
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/Licencia-MIT-7c4dff?style=for-the-badge&labelColor=0b1324" alt="Licencia MIT" />
+  </a>
+</p>
 
-> **Aviso legal:** Este repositorio **no incluye ninguna ROM** ni archivos protegidos por derechos de autor. Al abrir la app por primera vez, selecciona tu propia copia legal `.nes` desde el almacenamiento de tu dispositivo.
+<p align="center">
+  <b>Frontend remasterizado para Android con estética de consola actual (Glassmorphism oscuro), parche de textos al español al vuelo, shaders en tiempo real, trucos en caliente y detección automática de mando para tu propia copia legal de <i>Shatterhand (NES)</i>.</b>
+</p>
 
-## Características principales
+<p align="center">
+  <a href="https://github.com/laretrocueva/shatterhand-remastered-android/releases/latest">
+    <img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20DESCARGAR%20APK%20(BYOR)-v1.0.0-00e5ff?style=for-the-badge&labelColor=091122" alt="Descargar APK" />
+  </a>
+</p>
 
-- **Modern UI (100% en español):** Pantalla de inicio estilo consola actual con glassmorphism oscuro y **Menú en Caliente** accesible en cualquier momento pulsando **`SELECT + START`** (en pantalla táctil, mando Bluetooth/USB o teclado `Shift + Enter` / `Esc`).
-- **Carga de ROM en la app (BYOR):** Selector nativo de archivos `.nes` que guarda tu ROM localmente en el dispositivo y aplica automáticamente en memoria el parche de textos en español si detecta *Shatterhand (EU)*.
-- **Mejoras Visuales (en frío y en caliente):**
-  - **Shaders:** *Píxel Nítido*, *CRT Clásico (Scanlines + curvatura)*, *CRT Fósforo HD*, *HD Suavizado* y *Matriz LCD Retro*.
-  - **Paletas remasterizadas:** *Vibrante HD*, *NES Original*, *NTSC Cálido*, *Cyber Neón* y *OLED Profundo*.
-  - **Relación de aspecto:** `4:3`, `16:9` y `Escala Entera`, más sliders en vivo de *Scanlines*, *Brillo* y *Saturación*.
-- **Trucos activables en caliente:** Energía Infinita, Vidas Infinitas, Monedas Infinitas, Traje Robot Invencible, Puños Máximo Poder, Cámara Lenta (50%) y Modo Turbo (150%).
-- **Guardado Rápido:** 3 ranuras de Save States.
-- **Detección automática de mando:** Oculta los controles táctiles en pantalla automáticamente al detectar un mando Bluetooth/USB conectado.
+---
 
-## Cómo compilar el APK (Windows + Android SDK)
+> [!IMPORTANT]
+> **Aviso Legal (BYOR — Bring Your Own ROM):** Este repositorio y el APK publicado en *Releases* **no contienen ninguna ROM comercial ni material con derechos de autor**. Al abrir la app por primera vez, selecciona tu propia copia legal `.nes` desde el almacenamiento de tu teléfono.
 
-Requisitos: **JDK 17+**, **Android SDK** (`platforms/android-35` y `build-tools/35.0.0`).
+---
+
+## ✨ Características Principales
+
+| Módulo | Detalles |
+|---|---|
+| 🎨 **Modern UI tipo Consola** | Interfaz en español con **glassmorphism oscuro**, tarjetas luminosas, animaciones fluidas y vibración háptica nativa. |
+| 🔥 **Menú en Frío y en Caliente** | Configura todo antes de jugar o abre el overlay en cualquier instante pulsando **`SELECT + START`** simultáneamente. |
+| ✦ **Mejoras Visuales en Vivo** | 5 shaders (*Píxel Nítido*, *CRT Clásico*, *CRT Fósforo HD*, *HD Suavizado*, *Matriz LCD*), 5 paletas remasterizadas (*Vibrante HD*, *NES Original*, *NTSC Cálido*, *Cyber Neón*, *OLED Profundo*), relación de aspecto (`4:3`, `16:9`, `Escala Entera`) y sliders de *Scanlines*, *Brillo* y *Saturación*. |
+| ⚡ **Trucos en Caliente** | Interruptores instantáneos sobre la RAM del juego sin necesidad de reiniciar la partida. |
+| 文 **Parche Español Automático** | Al cargar *Shatterhand (EU)*, traduce en memoria textos del juego (`JUGAR`, `SEGUIR`, `FIN`, `PUNT.`, `VIDA`, `JEFE A..F`, `CREDITOS`, etc.) con opción de volver al idioma original. |
+| 🎮 **Detección Automática de Mando** | Compatible con mandos Bluetooth/USB (Gamepad API). **Oculta automáticamente los controles táctiles** al detectar un mando y los restaura al desconectarlo. |
+| 💾 **Guardado Rápido** | 3 ranuras independientes de *Save States* accesibles desde el menú en caliente. |
+
+---
+
+## 📲 Instalación Rápida (Android)
+
+1. Descarga **`Shatterhand-Remastered-BYOR-ES.apk`** desde la sección [**Releases**](https://github.com/laretrocueva/shatterhand-remastered-android/releases/latest).
+2. Instálalo en tu dispositivo Android (habilita *Instalar aplicaciones desconocidas* si tu sistema lo solicita).
+3. Abre **Shatterhand BYOR**, pulsa **Cargar ROM (.nes)** y selecciona tu copia legal `.nes`. La app la guardará localmente para futuros inicios (puedes cambiarla cuando quieras con **Cambiar ROM**).
+
+---
+
+## ⚡ Trucos Disponibles en Caliente
+
+Accesibles desde **Menú (`SELECT + START`) → ⚡ Trucos**:
+
+| Truco | Efecto | Dirección RAM |
+|---|---|---|
+| **Energía Infinita** | Mantiene la barra de salud siempre al máximo | `0x05C5 = 0x08` |
+| **Vidas Infinitas** | Bloquea el contador en 9 vidas | `0x071C = 0x09` |
+| **Monedas Infinitas** | Oro máximo disponible para mejoras en plataformas | `0x05C6 / 0x05C7` |
+| **Traje Robot Invencible** | Inmunidad activa durante el combate | `0x05C2 = 0x7E` |
+| **Puños Máximo Poder** | Chaleco rojo y golpe al nivel máximo | `0x05C8 = 0x03` |
+| **Cámara Lenta Táctica** | Reduce la velocidad de emulación al 50% | Timing Loop |
+| **Modo Turbo** | Acelera la acción al 150% estilo arcade | Timing Loop |
+
+---
+
+## 🕹️ Controles
+
+| Acción | Pantalla Táctil | Mando Bluetooth / USB | Teclado |
+|---|---|---|---|
+| **Mover** | Cruceta deslizable | D-Pad / Stick izquierdo | `Flechas` o `WASD` |
+| **Puño (B)** | Botón `B` | `X` / `Cuadrado` | `Z` / `K` |
+| **Salto (A)** | Botón `A` | `A` / `Cruz` | `X` / `J` |
+| **Select / Start** | `SELECT` / `START` | `Select` / `Start` | `Shift` / `Enter` |
+| **Menú en Caliente** | **`SELECT + START`** | **`SELECT + START`** | **`Shift + Enter`** o **`Esc`** |
+
+---
+
+## 🛠️ Compilación desde Código Fuente
+
+### Requisitos
+- **JDK 17+** (`javac`, `keytool`)
+- **Android SDK** con `platforms/android-35` y `build-tools/35.0.0` (`aapt2`, `d8`, `zipalign`, `apksigner`)
+
+### Compilar y firmar el APK (Windows / PowerShell)
 
 ```powershell
+git clone https://github.com/laretrocueva/shatterhand-remastered-android.git
+cd shatterhand-remastered-android
 powershell -ExecutionPolicy Bypass -File scripts/build-apk.ps1
 ```
 
-El APK firmado se genera en `dist/Shatterhand-Remastered-BYOR-ES.apk`.
+El APK alineado y firmado (v2/v3) se generará en `dist/Shatterhand-Remastered-BYOR-ES.apk`.
 
-## Controles
+### Estructura del Proyecto
 
-| Acción | Táctil | Mando | Teclado |
-|---|---|---|---|
-| Mover | Cruceta | D-Pad / Stick | Flechas / WASD |
-| Puño (B) | B | X / Cuadrado | Z / K |
-| Salto (A) | A | A / Cruz | X / J |
-| Select / Start | SELECT / START | Select / Start | Shift / Enter |
-| **Menú en Caliente** | **SELECT + START** | **SELECT + START** | **Shift + Enter** o **Esc** |
+```text
+shatterhand-remastered-android/
+├── android/
+│   ├── AndroidManifest.xml             # Paquete com.shatterhand.remastered.byor
+│   ├── res/                            # Iconos adaptados hdpi–xxxhdpi y tema fullscreen
+│   ├── src/com/shatterhand/remastered/
+│   │   └── MainActivity.java           # WebView acelerado, selector .nes nativo y háptica
+│   └── assets/www/
+│       ├── index.html                  # Modern UI (Menú en frío y overlay en caliente)
+│       ├── styles.css                  # Glassmorphism oscuro, tarjetas y shaders CRT/LCD
+│       ├── app.js                      # Emulador, cargador BYOR, parche ES, trucos y mando
+│       └── jsnes.min.js                # Núcleo NES (MIT)
+├── docs/
+│   └── banner.svg                      # Banner vectorial del repositorio
+└── scripts/
+    ├── gen-icon.js                     # Generador de iconos PNG del launcher
+    └── build-apk.ps1                   # Pipeline completo de compilación y firma APK
+```
 
-## Licencia
+---
 
-MIT License. Núcleo de emulación basado en [jsnes](https://github.com/bfirsh/jsnes) (MIT).
+## 📄 Licencia y Créditos
+
+Distribuido bajo licencia **MIT** — consulta [LICENSE](LICENSE) para más detalles.  
+Núcleo de emulación NES basado en [jsnes](https://github.com/bfirsh/jsnes) (Licencia MIT).
