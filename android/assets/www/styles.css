@@ -1154,14 +1154,14 @@ html, body {
    ========================================================= */
 .modern-game-hud {
   position: fixed;
-  bottom: 10px;
+  top: 8px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 14;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 14px;
+  gap: 9px;
+  padding: 5px 13px;
   border-radius: 999px;
   background: rgba(8, 13, 25, 0.72);
   border: 1px solid rgba(0, 229, 255, 0.34);
