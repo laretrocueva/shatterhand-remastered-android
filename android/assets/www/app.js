@@ -42,6 +42,7 @@
     scanlines: 45,
     brightness: 106,
     saturation: 118,
+    zoom: 100,
     nesVol: 85,
     muted: false,
     uiSounds: true,
@@ -646,6 +647,7 @@
     root.style.setProperty('--scanline-opacity', (settings.scanlines / 100).toFixed(2));
     root.style.setProperty('--game-brightness', (settings.brightness / 100).toFixed(2));
     root.style.setProperty('--game-saturation', (settings.saturation / 100).toFixed(2));
+    root.style.setProperty('--game-zoom', (settings.zoom / 100).toFixed(2));
     root.style.setProperty('--touch-opacity', (settings.touchOpacity / 100).toFixed(2));
     updateTouchVisibility();
 
@@ -654,6 +656,8 @@
     document.querySelectorAll('#palette-choices .choice-card').forEach(b => b.classList.toggle('active', b.dataset.palette === settings.palette));
     document.querySelectorAll('#aspect-choices .choice-card').forEach(b => b.classList.toggle('active', b.dataset.aspect === settings.aspect));
 
+    $('slider-zoom').value = settings.zoom;
+    $('val-zoom').textContent = settings.zoom + '%';
     $('slider-scanlines').value = settings.scanlines;
     $('val-scanlines').textContent = settings.scanlines + '%';
     $('slider-brightness').value = settings.brightness;
@@ -1231,6 +1235,7 @@
       b.onclick = () => { settings.aspect = b.dataset.aspect; applyVisualSettings(); saveSettings(); playUISound('select'); };
     });
 
+    $('slider-zoom').oninput = (e) => { settings.zoom = +e.target.value; applyVisualSettings(); saveSettings(); };
     $('slider-scanlines').oninput = (e) => { settings.scanlines = +e.target.value; applyVisualSettings(); saveSettings(); };
     $('slider-brightness').oninput = (e) => { settings.brightness = +e.target.value; applyVisualSettings(); saveSettings(); };
     $('slider-saturation').oninput = (e) => { settings.saturation = +e.target.value; applyVisualSettings(); saveSettings(); };

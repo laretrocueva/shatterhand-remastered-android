@@ -15,6 +15,7 @@
   --scanline-opacity: 0.45;
   --game-brightness: 1.06;
   --game-saturation: 1.18;
+  --game-zoom: 1;
   --touch-opacity: 0.82;
 }
 
@@ -369,6 +370,8 @@ html, body {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   filter: brightness(var(--game-brightness)) saturate(var(--game-saturation));
+  transform: scale(var(--game-zoom));
+  transform-origin: center center;
 }
 
 /* Shaders */
@@ -1142,5 +1145,5 @@ html, body {
   height: 100%;
   object-fit: cover;
   object-position: center 46%;
-  transform: scaleX(1.06);
+  transform: scaleX(1.06) scale(var(--game-zoom));
 }
