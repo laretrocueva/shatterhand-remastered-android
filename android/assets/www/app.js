@@ -50,6 +50,7 @@
     haptics: true,
     showTouch: true,
     autoHideTouchOnGamepad: true,
+    swapAB: false,
     cheats: {
       infHealth: false,
       infLives: false,
@@ -82,15 +83,23 @@
   let frameAccum = 0;
   let gamepadConnected = false;
 
-  // Audio (Pure NES APU + optional UI clicks)
+  // Audio (Pure NES APU with native sample-rate sync, DC-blocker, soft limiter & zero-pop underrun smoothing)
   let audioCtx = null;
   let scriptNode = null;
   let nesGainNode = null;
-  const AUDIO_BUF_SIZE = 8192;
+  const AUDIO_BUF_SIZE = 16384;
+  const AUDIO_BUF_MASK = AUDIO_BUF_SIZE - 1;
   const audioRingL = new Float32Array(AUDIO_BUF_SIZE);
   const audioRingR = new Float32Array(AUDIO_BUF_SIZE);
   let audioWritePtr = 0;
   let audioReadPtr = 0;
+  let lastSampleL = 0;
+  let lastSampleR = 0;
+  let pausedByLifecycle = false;
+
+  // Fast 64-color NES palette cache (eliminates 61,440 float ops/frame on handheld CPUs)
+  let paletteCacheKey = '';
+  const paletteCache = new Map();
 
   // Canvas
   const canvas = document.getElementById('nes-canvas');
@@ -152,10 +161,17 @@
   // COLOR PALETTE TRANSFORM (REAL-TIME PER-FRAME REMASTERING)
   // =========================================================
   function transformPixel(rgb24) {
+    const p = settings.palette;
+    if (p !== paletteCacheKey) {
+      paletteCacheKey = p;
+      paletteCache.clear();
+    }
+    const cached = paletteCache.get(rgb24);
+    if (cached !== undefined) return cached;
+
     let r = rgb24 & 0xFF;
     let g = (rgb24 >> 8) & 0xFF;
     let b = (rgb24 >> 16) & 0xFF;
-    const p = settings.palette;
 
     if (p === 'vibrant') {
       r = Math.min(255, (r * 1.08 + 4) | 0);
@@ -176,36 +192,81 @@
       g = g < 24 ? 0 : Math.min(255, ((g - 12) * 1.15) | 0);
       b = b < 24 ? 0 : Math.min(255, ((b - 12) * 1.15) | 0);
     }
-    return 0xFF000000 | (b << 16) | (g << 8) | r;
+    const res = 0xFF000000 | (b << 16) | (g << 8) | r;
+    paletteCache.set(rgb24, res);
+    return res;
   }
 
   // =========================================================
-  // AUDIO ENGINE INIT (PURE NES APU)
+  // AUDIO ENGINE INIT (ANTI-CRACKLE NATIVE RATE + DSP LIMITER)
   // =========================================================
+  function getAudioBufferedCount() {
+    return (audioWritePtr - audioReadPtr) & AUDIO_BUF_MASK;
+  }
+
+  function clearAudioBuffer() {
+    audioReadPtr = audioWritePtr;
+    lastSampleL = 0;
+    lastSampleR = 0;
+  }
+
   function ensureAudio() {
     if (!audioCtx) {
       const AC = window.AudioContext || window.webkitAudioContext;
-      audioCtx = new AC({ sampleRate: 44100 });
-      nesGainNode = audioCtx.createGain();
-      nesGainNode.gain.value = settings.muted ? 0 : settings.nesVol / 100;
-      nesGainNode.connect(audioCtx.destination);
+      // Use device's native hardware sample rate (48kHz / 44.1kHz) to avoid Android OS resampling jitter
+      audioCtx = new AC();
 
-      scriptNode = audioCtx.createScriptProcessor(1024, 0, 2);
+      // DC-blocker high-pass (removes pops/DC offset clicks)
+      const dcBlocker = audioCtx.createBiquadFilter();
+      dcBlocker.type = 'highpass';
+      dcBlocker.frequency.value = 35;
+
+      // Gentle warm low-pass (removes harsh 8-bit aliasing hiss on handheld speakers)
+      const antiAlias = audioCtx.createBiquadFilter();
+      antiAlias.type = 'lowpass';
+      antiAlias.frequency.value = 13500;
+      antiAlias.Q.value = 0.7;
+
+      // Soft limiter (prevents speaker distortion/clipping)
+      const limiter = audioCtx.createDynamicsCompressor();
+      limiter.threshold.value = -6;
+      limiter.knee.value = 12;
+      limiter.ratio.value = 6;
+      limiter.attack.value = 0.003;
+      limiter.release.value = 0.12;
+
+      nesGainNode = audioCtx.createGain();
+      nesGainNode.gain.value = settings.muted ? 0 : (settings.nesVol / 100) * 0.85;
+
+      // 2048-sample buffer (~42ms @ 48kHz): rock-solid anti-stutter across all Android handheld CPUs
+      scriptNode = audioCtx.createScriptProcessor(2048, 0, 2);
       scriptNode.onaudioprocess = (e) => {
         const outL = e.outputBuffer.getChannelData(0);
         const outR = e.outputBuffer.getChannelData(1);
         for (let i = 0; i < outL.length; i++) {
           if (running && audioReadPtr !== audioWritePtr) {
-            outL[i] = audioRingL[audioReadPtr];
-            outR[i] = audioRingR[audioReadPtr];
-            audioReadPtr = (audioReadPtr + 1) & (AUDIO_BUF_SIZE - 1);
+            const l = audioRingL[audioReadPtr];
+            const r = audioRingR[audioReadPtr];
+            audioReadPtr = (audioReadPtr + 1) & AUDIO_BUF_MASK;
+            lastSampleL = l;
+            lastSampleR = r;
+            outL[i] = l;
+            outR[i] = r;
           } else {
-            outL[i] = 0;
-            outR[i] = 0;
+            // Smooth exponential decay on underrun/pause instead of abrupt 0 -> ZERO clicks/pops!
+            lastSampleL *= 0.96;
+            lastSampleR *= 0.96;
+            outL[i] = lastSampleL;
+            outR[i] = lastSampleR;
           }
         }
       };
-      scriptNode.connect(nesGainNode);
+
+      scriptNode.connect(dcBlocker);
+      dcBlocker.connect(antiAlias);
+      antiAlias.connect(limiter);
+      limiter.connect(nesGainNode);
+      nesGainNode.connect(audioCtx.destination);
     }
     if (audioCtx.state === 'suspended') {
       audioCtx.resume().catch(() => {});
@@ -326,7 +387,11 @@
 
     const { bytes } = applySpanishPatchIfMatch(rawBytes);
 
+    clearAudioBuffer();
+    const targetSampleRate = audioCtx ? audioCtx.sampleRate : 44100;
+
     nes = new window.jsnes.NES({
+      sampleRate: targetSampleRate,
       onFrame: (fb) => {
         if (settings.palette === 'classic') {
           for (let i = 0; i < 256 * 240; i++) {
@@ -340,7 +405,7 @@
         ctx2d.putImageData(imageData, 0, 0);
       },
       onAudioSample: (l, r) => {
-        const next = (audioWritePtr + 1) & (AUDIO_BUF_SIZE - 1);
+        const next = (audioWritePtr + 1) & AUDIO_BUF_MASK;
         if (next !== audioReadPtr) {
           audioRingL[audioWritePtr] = l;
           audioRingR[audioWritePtr] = r;
@@ -368,7 +433,7 @@
   }
 
   // =========================================================
-  // MAIN 60FPS LOOP (ACCURATE TIMING FOR 60/90/120HZ DISPLAYS)
+  // MAIN 60FPS LOOP (AUDIO-LOCKED ADAPTIVE SYNC FOR 60/90/120HZ)
   // =========================================================
   function loop(now) {
     rafId = requestAnimationFrame(loop);
@@ -385,6 +450,21 @@
 
     const frameMs = 1000 / (60 * speed);
     frameAccum += dt;
+
+    // Adaptive audio-buffer pacing at 1.0x speed eliminates underruns & drift on 60/90/120Hz displays
+    if (speed === 1.0 && audioCtx && audioCtx.state === 'running') {
+      const buffered = getAudioBufferedCount();
+      if (buffered > 6400) {
+        // Slightly ahead of audio clock: hold back a tick to keep latency crisp
+        frameAccum = Math.min(frameAccum, frameMs * 0.5);
+        return;
+      }
+      if (buffered < 2000 && frameAccum < frameMs) {
+        // Audio buffer running low: pull 1 frame immediately to prevent crackle
+        frameAccum = frameMs;
+      }
+    }
+
     let steps = 0;
     while (frameAccum >= frameMs && steps < 3) {
       applyHotCheats();
@@ -422,6 +502,7 @@
     $('chk-haptics').checked = settings.haptics;
     $('chk-show-touch').checked = settings.showTouch;
     $('chk-auto-hide-gamepad').checked = settings.autoHideTouchOnGamepad;
+    $('chk-swap-ab').checked = settings.swapAB;
   }
 
   function updateTouchVisibility() {
@@ -432,7 +513,7 @@
 
   function applyAudioSettings() {
     if (nesGainNode && audioCtx) {
-      nesGainNode.gain.setTargetAtTime(settings.muted ? 0 : settings.nesVol / 100, audioCtx.currentTime, 0.03);
+      nesGainNode.gain.setTargetAtTime(settings.muted ? 0 : (settings.nesVol / 100) * 0.85, audioCtx.currentTime, 0.03);
     }
     $('slider-nes-vol').value = settings.nesVol;
     $('val-nes-vol').textContent = settings.nesVol + '%';
@@ -514,7 +595,47 @@
     document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + tabName));
   }
 
-  // Android Back button bridge
+  // Android lifecycle bridge (prevents audio buzz when sleeping the handheld)
+  window.onAndroidLifecycle = function (state) {
+    if (state === 'pause') {
+      if (running) {
+        running = false;
+        pausedByLifecycle = true;
+      }
+      clearAudioBuffer();
+      if (audioCtx && audioCtx.state === 'running') audioCtx.suspend().catch(() => {});
+    } else if (state === 'resume') {
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      if (pausedByLifecycle && inGame && !menuOpen) {
+        pausedByLifecycle = false;
+        lastTime = 0;
+        frameAccum = 0;
+        running = true;
+      }
+    }
+  };
+  document.addEventListener('visibilitychange', () => {
+    window.onAndroidLifecycle(document.hidden ? 'pause' : 'resume');
+  });
+
+  // Native Android handheld gamepad KeyEvent/MotionEvent bridge (Anbernic, Retroid, AYN, Powkiddy, etc.)
+  window.onNativeGamepadButton = function (name, down) {
+    if (!gamepadConnected) setGamepadConnectedState(true, true);
+    if (name === 'MENU') {
+      if (down && inGame) {
+        if (menuOpen) closeMenu();
+        else openMenu('game');
+      }
+      return;
+    }
+    let mapped = name;
+    if (settings.swapAB) {
+      if (name === 'A') mapped = 'B';
+      else if (name === 'B') mapped = 'A';
+    }
+    setButton(mapped, down);
+  };
+    // Android Back button bridge
   window.onAndroidBackPressed = function () {
     if (menuOpen) {
       closeMenu();
@@ -846,15 +967,17 @@
     }
     if (!gamepadConnected) setGamepadConnectedState(true, true);
 
+    const aPressed = gp.buttons[0]?.pressed || gp.buttons[3]?.pressed;
+    const bPressed = gp.buttons[1]?.pressed || gp.buttons[2]?.pressed;
     const map = [
-      ['A', gp.buttons[0]?.pressed || gp.buttons[1]?.pressed],
-      ['B', gp.buttons[2]?.pressed || gp.buttons[3]?.pressed],
+      ['A', settings.swapAB ? bPressed : aPressed],
+      ['B', settings.swapAB ? aPressed : bPressed],
       ['SELECT', gp.buttons[8]?.pressed],
       ['START', gp.buttons[9]?.pressed],
-      ['UP', gp.buttons[12]?.pressed || gp.axes[1] < -0.45],
-      ['DOWN', gp.buttons[13]?.pressed || gp.axes[1] > 0.45],
-      ['LEFT', gp.buttons[14]?.pressed || gp.axes[0] < -0.45],
-      ['RIGHT', gp.buttons[15]?.pressed || gp.axes[0] > 0.45]
+      ['UP', gp.buttons[12]?.pressed || gp.axes[1] < -0.45 || gp.axes[7] < -0.45],
+      ['DOWN', gp.buttons[13]?.pressed || gp.axes[1] > 0.45 || gp.axes[7] > 0.45],
+      ['LEFT', gp.buttons[14]?.pressed || gp.axes[0] < -0.45 || gp.axes[6] < -0.45],
+      ['RIGHT', gp.buttons[15]?.pressed || gp.axes[0] > 0.45 || gp.axes[6] > 0.45]
     ];
     for (const [name, pressed] of map) {
       const p = !!pressed;
@@ -903,6 +1026,11 @@
       settings.autoHideTouchOnGamepad = e.target.checked;
       updateTouchVisibility();
       saveSettings();
+    };
+    $('chk-swap-ab').onchange = (e) => {
+      settings.swapAB = e.target.checked;
+      saveSettings();
+      showToast(settings.swapAB ? 'Botones A / B invertidos' : 'Botones A / B estándar');
     };
 
     // Modal tabs
