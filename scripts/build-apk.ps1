@@ -33,7 +33,7 @@ if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed" }
 Write-Host "3/6 Compiling Java sources (javac)..."
 $javaFiles = @(
   "$androidDir\src\com\shatterhand\remastered\MainActivity.java",
-  "$buildDir\gen\com\shatterhand\remastered\R.java"
+  "$buildDir\gen\com\shatterhand\remastered\byor\R.java"
 )
 & javac --release 11 -classpath $androidJar -d "$buildDir\classes" $javaFiles
 if ($LASTEXITCODE -ne 0) { throw "javac failed" }

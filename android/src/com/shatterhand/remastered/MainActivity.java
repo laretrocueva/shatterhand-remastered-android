@@ -1,4 +1,4 @@
-package com.shatterhand.remastered;
+package com.shatterhand.remastered.byor;
 
 import android.app.Activity;
 import android.content.Intent;
