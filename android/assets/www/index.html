@@ -121,13 +121,15 @@
       </div>
     </div>
 
-    <!-- Game Viewport with Shader Layers -->
+    <!-- Game Viewport with Ambilight & Shader Layers -->
     <div class="viewport-wrapper">
-      <div id="crt-frame" class="crt-frame aspect-43 shader-crt-glow">
+      <canvas id="ambilight-canvas" class="ambilight-bg hidden" width="64" height="60" aria-hidden="true"></canvas>
+      <div id="crt-frame" class="crt-frame aspect-ambi shader-crt-glow">
         <canvas id="nes-canvas" width="256" height="240"></canvas>
         <div id="shader-scanlines" class="shader-overlay scanlines"></div>
         <div id="shader-lcd" class="shader-overlay lcd-grid"></div>
         <div id="shader-vignette" class="shader-overlay vignette"></div>
+        <div id="shader-wide-fade" class="shader-overlay wide-edge-fade"></div>
       </div>
     </div>
 
@@ -268,11 +270,28 @@
             </button>
           </div>
 
-          <h4 class="section-label">Relación de Aspecto y Ajustes Finos</h4>
-          <div class="choice-grid cols-3" id="aspect-choices">
-            <button class="choice-card active" data-aspect="43"><strong>4:3 Clásico</strong></button>
-            <button class="choice-card" data-aspect="169"><strong>16:9 Completo</strong></button>
-            <button class="choice-card" data-aspect="int"><strong>Escala Entera</strong></button>
+          <h4 class="section-label">Relación de Aspecto y Widescreen</h4>
+          <div class="choice-grid" id="aspect-choices">
+            <button class="choice-card active" data-aspect="ambi">
+              <strong>16:9 Ambilight</strong>
+              <small>Sin deformar + luz reactiva</small>
+            </button>
+            <button class="choice-card" data-aspect="wide-ppu">
+              <strong>16:9 PPU Expandido</strong>
+              <small>Campo de visión real (Beta)</small>
+            </button>
+            <button class="choice-card" data-aspect="43">
+              <strong>4:3 Clásico</strong>
+              <small>Proporción original</small>
+            </button>
+            <button class="choice-card" data-aspect="169">
+              <strong>16:9 Estirado</strong>
+              <small>Llena toda la pantalla</small>
+            </button>
+            <button class="choice-card" data-aspect="int">
+              <strong>Escala Entera</strong>
+              <small>Píxeles 2x exactos</small>
+            </button>
           </div>
 
           <div class="sliders-box">

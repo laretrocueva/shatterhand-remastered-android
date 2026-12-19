@@ -38,7 +38,7 @@
   const DEFAULT_SETTINGS = {
     shader: 'crt-glow',
     palette: 'vibrant',
-    aspect: '43',
+    aspect: 'ambi',
     scanlines: 45,
     brightness: 106,
     saturation: 118,
@@ -101,11 +101,20 @@
   let paletteCacheKey = '';
   const paletteCache = new Map();
 
-  // Canvas
+  // Canvas (Standard 256x240 + Widescreen PPU 424x240 + 64x60 Ambilight)
   const canvas = document.getElementById('nes-canvas');
   const ctx2d = canvas.getContext('2d', { alpha: false });
   const imageData = ctx2d.createImageData(256, 240);
   const buf32 = new Uint32Array(imageData.data.buffer);
+
+  const WIDE_W = 424;
+  const WIDE_PAD = 84; // 84 + 256 + 84 = 424 (16:9 exact with 1:1 square NES pixels)
+  const wideImageData = ctx2d.createImageData(WIDE_W, 240);
+  const wideBuf32 = new Uint32Array(wideImageData.data.buffer);
+
+  const ambiCanvas = document.getElementById('ambilight-canvas');
+  const ambiCtx = ambiCanvas.getContext('2d', { alpha: false });
+  let ambiFrameTick = 0;
 
   // Input tracking (for SELECT + START hot-menu combo)
   const btnHeld = { SELECT: false, START: false };
@@ -378,6 +387,91 @@
     reader.readAsArrayBuffer(file);
   }
 
+  // =========================================================
+  // REAL-TIME 16:9 PPU NAMETABLE WIDESCREEN RENDERER (424x240)
+  // =========================================================
+  function renderFrameToCanvas(fb) {
+    const isClassic = settings.palette === 'classic';
+
+    if (settings.aspect === 'wide-ppu' && nes && nes.ppu) {
+      if (canvas.width !== WIDE_W) canvas.width = WIDE_W;
+      const ppu = nes.ppu;
+      const bgRgb = ppu.imgPalette[0] || 0;
+      const bgCol = isClassic ? (0xFF000000 | bgRgb) : transformPixel(bgRgb);
+      const bgPatOffset = ppu.f_bgPatternTable === 0 ? 0 : 256;
+      const baseScrollX = (((ppu.regH & 1) << 8) + ((ppu.regHT & 31) << 3) + (ppu.regFH & 7)) & 511;
+      const baseScrollY = (((ppu.regV & 1) * 240) + ((ppu.regVT & 31) << 3) + (ppu.regFV & 7)) % 480;
+      const isHorizMirror = ppu.currentMirroring === 1;
+
+      for (let y = 0; y < 240; y++) {
+        const dstRow = y * WIDE_W;
+        const srcRow = y * 256;
+
+        // Center 256px exact NES framebuffer
+        if (isClassic) {
+          for (let x = 0; x < 256; x++) wideBuf32[dstRow + WIDE_PAD + x] = 0xFF000000 | fb[srcRow + x];
+        } else {
+          for (let x = 0; x < 256; x++) wideBuf32[dstRow + WIDE_PAD + x] = transformPixel(fb[srcRow + x]);
+        }
+
+        // Left & Right 84px real PPU nametable extension (keep top/bottom HUD rows clean)
+        if (y < 24 || y >= 216 || isHorizMirror) {
+          for (let x = 0; x < WIDE_PAD; x++) {
+            wideBuf32[dstRow + x] = bgCol;
+            wideBuf32[dstRow + WIDE_PAD + 256 + x] = bgCol;
+          }
+          continue;
+        }
+
+        const wy = (baseScrollY + y) % 480;
+        const ntY = wy >= 240 ? 2 : 0;
+        const localY = wy >= 240 ? wy - 240 : wy;
+        const tileY = localY >> 3;
+        const fineY = localY & 7;
+
+        for (let side = 0; side < 2; side++) {
+          const xStart = side === 0 ? 0 : (WIDE_PAD + 256);
+          const worldStart = side === 0 ? (baseScrollX - WIDE_PAD) : (baseScrollX + 256);
+          for (let i = 0; i < WIDE_PAD; i++) {
+            const wx = (worldStart + i) & 511;
+            const ntIdx = ntY + (wx >= 256 ? 1 : 0);
+            const nt = ppu.nameTable[ppu.ntable1[ntIdx]];
+            const tileX = (wx & 255) >> 3;
+            const fineX = wx & 7;
+            const cell = (tileY << 5) + tileX;
+            const tileId = nt.tile[cell];
+            const tile = ppu.ptTile[bgPatOffset + tileId];
+            if (tile && tile.pix) {
+              const cIdx = tile.pix[(fineY << 3) + fineX];
+              if (cIdx !== 0) {
+                const palRgb = ppu.imgPalette[(nt.attrib[cell] & 12) + cIdx];
+                wideBuf32[dstRow + xStart + i] = isClassic ? (0xFF000000 | palRgb) : transformPixel(palRgb);
+                continue;
+              }
+            }
+            wideBuf32[dstRow + xStart + i] = bgCol;
+          }
+        }
+      }
+      ctx2d.putImageData(wideImageData, 0, 0);
+      return;
+    }
+
+    // Standard 256x240 framebuffer
+    if (canvas.width !== 256) canvas.width = 256;
+    if (isClassic) {
+      for (let i = 0; i < 256 * 240; i++) buf32[i] = 0xFF000000 | fb[i];
+    } else {
+      for (let i = 0; i < 256 * 240; i++) buf32[i] = transformPixel(fb[i]);
+    }
+    ctx2d.putImageData(imageData, 0, 0);
+
+    // Update 16:9 Ambilight dynamic glow every 3rd frame (~20fps, negligible CPU)
+    if (settings.aspect === 'ambi' && (++ambiFrameTick % 3 === 0)) {
+      ambiCtx.drawImage(canvas, 0, 0, 64, 60);
+    }
+  }
+
   function initNES() {
     const stored = getStoredRom();
     let rawBytes = null;
@@ -392,18 +486,7 @@
 
     nes = new window.jsnes.NES({
       sampleRate: targetSampleRate,
-      onFrame: (fb) => {
-        if (settings.palette === 'classic') {
-          for (let i = 0; i < 256 * 240; i++) {
-            buf32[i] = 0xFF000000 | fb[i];
-          }
-        } else {
-          for (let i = 0; i < 256 * 240; i++) {
-            buf32[i] = transformPixel(fb[i]);
-          }
-        }
-        ctx2d.putImageData(imageData, 0, 0);
-      },
+      onFrame: renderFrameToCanvas,
       onAudioSample: (l, r) => {
         const next = (audioWritePtr + 1) & AUDIO_BUF_MASK;
         if (next !== audioReadPtr) {
@@ -479,6 +562,7 @@
   // =========================================================
   function applyVisualSettings() {
     crtFrame.className = `crt-frame aspect-${settings.aspect} shader-${settings.shader}`;
+    ambiCanvas.classList.toggle('hidden', settings.aspect !== 'ambi');
     const root = document.documentElement;
     root.style.setProperty('--scanline-opacity', (settings.scanlines / 100).toFixed(2));
     root.style.setProperty('--game-brightness', (settings.brightness / 100).toFixed(2));
