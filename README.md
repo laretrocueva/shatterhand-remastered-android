@@ -7,6 +7,7 @@
     <img src="https://img.shields.io/github/v/release/laretrocueva/shatterhand-remastered-android?style=for-the-badge&logo=android&color=00e5ff&labelColor=0b1324" alt="Última Release" />
   </a>
   <img src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-00e676?style=for-the-badge&logo=android&logoColor=white&labelColor=0b1324" alt="Android 7.0+" />
+  <img src="https://img.shields.io/badge/Windows-x64%20Nativo%20Rust-0078d6?style=for-the-badge&logo=windows&logoColor=white&labelColor=0b1324" alt="Windows x64 Nativo" />
   <img src="https://img.shields.io/badge/Idioma-Espa%C3%B1ol-ffb703?style=for-the-badge&labelColor=0b1324" alt="Español" />
   <img src="https://img.shields.io/badge/BYOR-Sin%20ROM%20Incluida-ff2e63?style=for-the-badge&labelColor=0b1324" alt="BYOR Sin ROM" />
   <a href="LICENSE">
@@ -20,7 +21,7 @@
 
 <p align="center">
   <a href="https://github.com/laretrocueva/shatterhand-remastered-android/releases/latest">
-    <img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20DESCARGAR%20APK%20(BYOR)-v1.0.0-00e5ff?style=for-the-badge&labelColor=091122" alt="Descargar APK" />
+    <img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20DESCARGAR%20APK%20(ANDROID)%20%2B%20EXE%20(PC)-v1.3.3-00e5ff?style=for-the-badge&labelColor=091122" alt="Descargar APK y EXE" />
   </a>
 </p>
 
@@ -45,11 +46,17 @@
 
 ---
 
-## 📲 Instalación Rápida (Android)
+## 📲 Instalación Rápida (Android y Windows PC)
 
-1. Descarga **`Shatterhand-Remastered-BYOR-ES.apk`** desde la sección [**Releases**](https://github.com/laretrocueva/shatterhand-remastered-android/releases/latest).
-2. Instálalo en tu dispositivo Android (habilita *Instalar aplicaciones desconocidas* si tu sistema lo solicita).
-3. Abre **Shatterhand BYOR**, pulsa **Cargar ROM (.nes)** y selecciona tu copia legal `.nes`. La app la guardará localmente para futuros inicios (puedes cambiarla cuando quieras con **Cambiar ROM**).
+### Android (`.apk`)
+1. Descarga **`Shatterhand-Remastered-BYOR-ES.apk`** desde [**Releases**](https://github.com/laretrocueva/shatterhand-remastered-android/releases/latest).
+2. Instálalo en tu móvil o consola Android (aparecerá como **Shatterhand BYOR**).
+3. Pulsa **Cargar ROM (.nes)** y selecciona tu copia legal `.nes`.
+
+### Windows PC — Nativo Puro en Rust (`.exe`)
+1. Descarga **`Shatterhand-Remastered-BYOR-PC.exe`** desde [**Releases**](https://github.com/laretrocueva/shatterhand-remastered-android/releases/latest) (ejecutable único de ~9 MB, sin dependencias externas).
+2. Ábrelo, pulsa **Cargar ROM (.nes)** y elige tu copia legal `.nes`.
+3. Pulsa **`F11`** o **`Alt + Enter`** para pantalla completa real, y **`Esc`** o **`SELECT + START`** en tu mando Xbox/PS/8BitDo para el Menú en Caliente.
 
 ---
 

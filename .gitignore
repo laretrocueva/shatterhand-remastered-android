@@ -7,7 +7,9 @@ android/assets/www/rom-data.js
 # Build artifacts & signing keys
 build/
 dist/
+pc/target/
 *.apk
+*.exe
 *.keystore
 *.jks
 
