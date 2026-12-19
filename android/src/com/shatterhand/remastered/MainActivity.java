@@ -8,9 +8,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
-import android.view.InputDevice;
-import android.view.KeyEvent;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
@@ -24,7 +21,6 @@ public class MainActivity extends Activity {
     private static final int ROM_PICKER_REQ = 2001;
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
-    private boolean axisLeft, axisRight, axisUp, axisDown;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -36,6 +32,8 @@ public class MainActivity extends Activity {
         webView = new WebView(this);
         webView.setBackgroundColor(Color.parseColor("#060912"));
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        webView.setFocusable(true);
+        webView.setFocusableInTouchMode(true);
 
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
@@ -67,6 +65,7 @@ public class MainActivity extends Activity {
         });
 
         setContentView(webView);
+        webView.requestFocus();
         webView.loadUrl("file:///android_asset/www/index.html");
     }
 
@@ -83,77 +82,8 @@ public class MainActivity extends Activity {
         super.onResume();
         enableImmersiveMode();
         if (webView != null) {
+            webView.requestFocus();
             webView.evaluateJavascript("window.onAndroidLifecycle && window.onAndroidLifecycle('resume');", null);
-        }
-    }
-
-    // Universal native Android handheld gamepad KeyEvent interception (Anbernic, Retroid, AYN, Powkiddy, etc.)
-    @Override
-    public boolean dispatchKeyEvent(KeyEvent event) {
-        int keyCode = event.getKeyCode();
-        String mapped = mapKeyCode(keyCode);
-        if (mapped != null) {
-            if (event.getRepeatCount() == 0) {
-                boolean down = (event.getAction() == KeyEvent.ACTION_DOWN);
-                if (webView != null) {
-                    webView.evaluateJavascript(
-                        "window.onNativeGamepadButton && window.onNativeGamepadButton('" + mapped + "'," + down + ");",
-                        null
-                    );
-                }
-            }
-            return true;
-        }
-        return super.dispatchKeyEvent(event);
-    }
-
-    // Universal native Android analog stick & HAT D-Pad interception
-    @Override
-    public boolean dispatchGenericMotionEvent(MotionEvent event) {
-        if ((event.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
-            && event.getAction() == MotionEvent.ACTION_MOVE) {
-            float x = event.getAxisValue(MotionEvent.AXIS_X);
-            float y = event.getAxisValue(MotionEvent.AXIS_Y);
-            float hx = event.getAxisValue(MotionEvent.AXIS_HAT_X);
-            float hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
-
-            boolean left = (x < -0.45f) || (hx < -0.45f);
-            boolean right = (x > 0.45f) || (hx > 0.45f);
-            boolean up = (y < -0.45f) || (hy < -0.45f);
-            boolean down = (y > 0.45f) || (hy > 0.45f);
-
-            emitAxisChange("LEFT", axisLeft, left);   axisLeft = left;
-            emitAxisChange("RIGHT", axisRight, right); axisRight = right;
-            emitAxisChange("UP", axisUp, up);         axisUp = up;
-            emitAxisChange("DOWN", axisDown, down);   axisDown = down;
-            return true;
-        }
-        return super.dispatchGenericMotionEvent(event);
-    }
-
-    private void emitAxisChange(String dir, boolean prev, boolean next) {
-        if (prev != next && webView != null) {
-            webView.evaluateJavascript(
-                "window.onNativeGamepadButton && window.onNativeGamepadButton('" + dir + "'," + next + ");",
-                null
-            );
-        }
-    }
-
-    private String mapKeyCode(int keyCode) {
-        switch (keyCode) {
-            case KeyEvent.KEYCODE_DPAD_UP:     return "UP";
-            case KeyEvent.KEYCODE_DPAD_DOWN:   return "DOWN";
-            case KeyEvent.KEYCODE_DPAD_LEFT:   return "LEFT";
-            case KeyEvent.KEYCODE_DPAD_RIGHT:  return "RIGHT";
-            case KeyEvent.KEYCODE_BUTTON_A:    return "A";
-            case KeyEvent.KEYCODE_BUTTON_B:    return "B";
-            case KeyEvent.KEYCODE_BUTTON_X:    return "B";
-            case KeyEvent.KEYCODE_BUTTON_Y:    return "A";
-            case KeyEvent.KEYCODE_BUTTON_START:  return "START";
-            case KeyEvent.KEYCODE_BUTTON_SELECT: return "SELECT";
-            case KeyEvent.KEYCODE_BUTTON_MODE:   return "MENU";
-            default: return null;
         }
     }
 
@@ -175,6 +105,7 @@ public class MainActivity extends Activity {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
             enableImmersiveMode();
+            if (webView != null) webView.requestFocus();
         }
     }
 

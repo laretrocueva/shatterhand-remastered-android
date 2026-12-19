@@ -955,35 +955,51 @@
   function pollGamepad() {
     if (!navigator.getGamepads) return;
     const pads = navigator.getGamepads();
-    let gp = null;
+    const activePads = [];
     if (pads) {
       for (let i = 0; i < pads.length; i++) {
-        if (pads[i]) { gp = pads[i]; break; }
+        const p = pads[i];
+        if (p && p.connected && p.buttons && p.buttons.length >= 4) {
+          activePads.push(p);
+        }
       }
     }
-    if (!gp) {
+    if (activePads.length === 0) {
       if (gamepadConnected) setGamepadConnectedState(false, true);
       return;
     }
     if (!gamepadConnected) setGamepadConnectedState(true, true);
 
-    const aPressed = gp.buttons[0]?.pressed || gp.buttons[3]?.pressed;
-    const bPressed = gp.buttons[1]?.pressed || gp.buttons[2]?.pressed;
+    let aRaw = false, bRaw = false, sel = false, st = false;
+    let up = false, down = false, left = false, right = false;
+
+    for (const gp of activePads) {
+      const b = gp.buttons;
+      const ax = gp.axes || [];
+      if (b[0]?.pressed || b[3]?.pressed) aRaw = true;
+      if (b[1]?.pressed || b[2]?.pressed) bRaw = true;
+      if (b[8]?.pressed) sel = true;
+      if (b[9]?.pressed) st = true;
+      if (b[12]?.pressed || (ax[1] !== undefined && ax[1] < -0.45) || (ax[7] !== undefined && ax[7] < -0.45)) up = true;
+      if (b[13]?.pressed || (ax[1] !== undefined && ax[1] > 0.45)  || (ax[7] !== undefined && ax[7] > 0.45)) down = true;
+      if (b[14]?.pressed || (ax[0] !== undefined && ax[0] < -0.45) || (ax[6] !== undefined && ax[6] < -0.45)) left = true;
+      if (b[15]?.pressed || (ax[0] !== undefined && ax[0] > 0.45)  || (ax[6] !== undefined && ax[6] > 0.45)) right = true;
+    }
+
     const map = [
-      ['A', settings.swapAB ? bPressed : aPressed],
-      ['B', settings.swapAB ? aPressed : bPressed],
-      ['SELECT', gp.buttons[8]?.pressed],
-      ['START', gp.buttons[9]?.pressed],
-      ['UP', gp.buttons[12]?.pressed || gp.axes[1] < -0.45 || gp.axes[7] < -0.45],
-      ['DOWN', gp.buttons[13]?.pressed || gp.axes[1] > 0.45 || gp.axes[7] > 0.45],
-      ['LEFT', gp.buttons[14]?.pressed || gp.axes[0] < -0.45 || gp.axes[6] < -0.45],
-      ['RIGHT', gp.buttons[15]?.pressed || gp.axes[0] > 0.45 || gp.axes[6] > 0.45]
+      ['A', settings.swapAB ? bRaw : aRaw],
+      ['B', settings.swapAB ? aRaw : bRaw],
+      ['SELECT', sel],
+      ['START', st],
+      ['UP', up],
+      ['DOWN', down],
+      ['LEFT', left],
+      ['RIGHT', right]
     ];
     for (const [name, pressed] of map) {
-      const p = !!pressed;
-      if (gpPrev[name] !== p) {
-        gpPrev[name] = p;
-        setButton(name, p);
+      if (gpPrev[name] !== pressed) {
+        gpPrev[name] = pressed;
+        setButton(name, pressed);
       }
     }
   }
