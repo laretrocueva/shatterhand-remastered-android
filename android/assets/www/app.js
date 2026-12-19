@@ -38,7 +38,7 @@
   const DEFAULT_SETTINGS = {
     shader: 'crt-glow',
     palette: 'vibrant',
-    aspect: 'ambi',
+    aspect: 'cine169',
     scanlines: 45,
     brightness: 106,
     saturation: 118,
