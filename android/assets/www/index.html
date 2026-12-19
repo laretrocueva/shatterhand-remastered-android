@@ -133,6 +133,22 @@
       </div>
     </div>
 
+    <!-- Modern Glassmorphism Live Game HUD (recovers HP / Lives / Gold / Power in 16:9 Widescreen) -->
+    <div id="modern-game-hud" class="modern-game-hud hidden" aria-hidden="true">
+      <div class="mhud-hp-group">
+        <span class="mhud-lbl">VIDA</span>
+        <div class="mhud-hp-bar"><div id="mhud-hp-fill" class="mhud-hp-fill" style="width:100%"></div></div>
+        <strong id="mhud-hp-txt">8</strong>
+      </div>
+      <div class="mhud-sep"></div>
+      <div class="mhud-stat"><span class="mhud-lbl">VIDAS</span><strong id="mhud-lives-txt">×2</strong></div>
+      <div class="mhud-sep"></div>
+      <div class="mhud-stat"><span class="mhud-lbl">ORO</span><strong id="mhud-gold-txt">00</strong></div>
+      <div class="mhud-sep"></div>
+      <div class="mhud-stat"><span class="mhud-lbl">PUÑOS</span><strong id="mhud-pwr-txt">NV.1</strong></div>
+      <span id="mhud-robot-pill" class="mhud-robot-pill hidden">⚡ ROBOT</span>
+    </div>
+
     <!-- Modern Ergonomic Touch Controls -->
     <div id="touch-controls" class="touch-controls">
       <!-- Left: D-Pad -->
@@ -314,6 +330,10 @@
               <span>Saturación</span>
               <input type="range" id="slider-saturation" min="70" max="160" value="118" />
               <span id="val-saturation" class="slider-val">118%</span>
+            </label>
+            <label class="toggle-row">
+              <span>HUD Moderno en Pantalla (Vida / Vidas / Oro)</span>
+              <input type="checkbox" id="chk-modern-hud" checked />
             </label>
           </div>
         </div>

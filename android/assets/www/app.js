@@ -43,6 +43,7 @@
     brightness: 106,
     saturation: 118,
     zoom: 100,
+    modernHud: true,
     nesVol: 85,
     muted: false,
     uiSounds: true,
@@ -97,6 +98,7 @@
   let lastSampleL = 0;
   let lastSampleR = 0;
   let pausedByLifecycle = false;
+  let hudTick = 0;
 
   // Fast 64-color NES palette cache (eliminates 61,440 float ops/frame on handheld CPUs)
   let paletteCacheKey = '';
@@ -635,6 +637,39 @@
       frameAccum -= frameMs;
       steps++;
     }
+    updateModernGameHud();
+  }
+
+  function updateModernGameHud() {
+    const hud = $('modern-game-hud');
+    if (!hud) return;
+    if (!settings.modernHud || !inGame || !nes || !nes.cpu || !nes.cpu.mem) {
+      hud.classList.add('hidden');
+      return;
+    }
+    if (++hudTick % 6 !== 0) return;
+    const mem = nes.cpu.mem;
+    const hp = mem[0x05C5] || 0;
+    const lives = mem[0x071C] || 0;
+    // Hide on title/intro screen before gameplay starts
+    if (hp === 0 && lives === 0) {
+      hud.classList.add('hidden');
+      return;
+    }
+    hud.classList.remove('hidden');
+    const maxHp = hp > 8 ? 16 : 8;
+    const pct = Math.max(0, Math.min(100, Math.round((hp / maxHp) * 100)));
+    const fill = $('mhud-hp-fill');
+    fill.style.width = pct + '%';
+    fill.classList.toggle('warn', pct <= 50 && pct > 25);
+    fill.classList.toggle('crit', pct <= 25);
+    $('mhud-hp-txt').textContent = `${hp}/${maxHp}`;
+    $('mhud-lives-txt').textContent = `×${lives}`;
+    const coins = ((mem[0x05C7] || 0) << 8) | (mem[0x05C6] || 0);
+    $('mhud-gold-txt').textContent = coins.toString(16).toUpperCase().padStart(2, '0');
+    const pwr = mem[0x05C8] || 0;
+    $('mhud-pwr-txt').textContent = pwr >= 3 ? 'MAX★' : `NV.${pwr + 1}`;
+    $('mhud-robot-pill').classList.toggle('hidden', !(mem[0x05C2] > 0));
   }
 
   // =========================================================
@@ -670,6 +705,8 @@
     $('chk-show-touch').checked = settings.showTouch;
     $('chk-auto-hide-gamepad').checked = settings.autoHideTouchOnGamepad;
     $('chk-swap-ab').checked = settings.swapAB;
+    $('chk-modern-hud').checked = settings.modernHud;
+    if (!settings.modernHud) $('modern-game-hud').classList.add('hidden');
   }
 
   function updateTouchVisibility() {
@@ -1239,6 +1276,7 @@
     $('slider-scanlines').oninput = (e) => { settings.scanlines = +e.target.value; applyVisualSettings(); saveSettings(); };
     $('slider-brightness').oninput = (e) => { settings.brightness = +e.target.value; applyVisualSettings(); saveSettings(); };
     $('slider-saturation').oninput = (e) => { settings.saturation = +e.target.value; applyVisualSettings(); saveSettings(); };
+    $('chk-modern-hud').onchange = (e) => { settings.modernHud = e.target.checked; applyVisualSettings(); saveSettings(); };
 
     // Audio controls (Pure NES)
     $('slider-nes-vol').oninput = (e) => { settings.nesVol = +e.target.value; applyAudioSettings(); saveSettings(); };
